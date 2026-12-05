@@ -24,7 +24,7 @@ proven from zero. The docs are in Dutch.*
    en bij de bouw kwamen 407 van de 408 AI-zinnen er wel door. Op elke telefoon staat een vast bericht over je eigen
    vooruitgang, zonder AI.
 
-Draaiboek, met waarom het zo gebouwd is: [draaiboek/DEMO.md](draaiboek/DEMO.md). Technische plaat:
+Draaiboek: [draaiboek/DEMO.md](draaiboek/DEMO.md). Technische plaat:
 [architectuur](docs/architectuur.png).
 
 ## Uitrollen
