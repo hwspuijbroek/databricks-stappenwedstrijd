@@ -62,28 +62,3 @@ Wat je doet en wat je laat zien, per scène. Vooraf: de [vereisten](../docs/VERE
 een alert als het scorebord meer dan 30 s achterloopt, of als meer dan 5 % van de metingen niet meetelt.
 
 **Na afloop:** `tools/demo.sh uit`, en log de telefoons uit.
-
-## Waarom zo: vragen die je kunt verwachten
-
-- *Waarom geen materialized view voor goud?* Een MV ververst in een continue pipeline standaard eens per minuut. De
-  view is even vers als silver, en omdat de teller oploopt, is `max()` ongevoelig voor dubbele en late metingen.
-- *Waarom draait de pipeline niet altijd?* Kosten: buiten een sessie hoeft niets te draaien. De pipeline is
-  getriggerd; tijdens een sessie laat een continue job hem doorlopen. De app pauzeert die job, en een tweede job (de veiligheidswacht) doet dat als de app wegvalt.
-- *Waarom niet via een Lakebase synced table naar het scorebord?* Eén pad en één kopie; ± 10 s is genoeg voor een spel.
-- *Waarom een Python-taak voor de opzet, en geen SQL-bestandstaak?* `GRANT` en de YAML van een metric view nemen
-  geen parameters.
-- *Waarom staat brons buiten de pipeline?* Zerobus maakt of wijzigt nooit een tabel. Dus vaste DDL, alleen
-  toevoegen, en een volledige verversing van de pipeline raakt brons niet.
-- *Waarom gooien de expectations niets weg?* De CASE is de enige definitie van de vijf regels. Afgekeurde metingen
-  blijven opvraagbaar, met hun reden.
-- *De app controleert ook. Is dat niet dubbel?* Bewust: de app controleert aan de rand, voor snelle terugkoppeling op
-  de telefoon. De pipeline vertrouwt de zender niet en is de bron van waarheid. In de praktijk vangt de pipeline
-  alleen de race tussen de aanmelding en de eerste stap.
-- *Waarom Zerobus en geen Kafka?* Eén zender en één bestemming: geen bus om te beheren, bevestigd in ± 0,1 s. De
-  prijs: minstens één keer, en geen replay.
-- *Waarom Lakebase naast Delta?* Rondes en aanmelden vragen direct lezen-na-schrijven. Lakebase houdt alleen die
-  staat bij, nooit de feiten.
-- *Waarom staat de secret scope buiten de bundle?* Een scope in de bundle beheert zijn hele toegangslijst en kan de
-  service principal van de app niet noemen; dan verliest de app zijn leesrecht.
-- *Wat als een telefoon iets dubbel stuurt?* Zerobus levert minstens één keer. Goud neemt het maximum per loper, en
-  de metingen tellen elke meting één keer.
