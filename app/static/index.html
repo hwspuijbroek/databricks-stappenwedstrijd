@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08171c">
+  <title>Stappenwedstrijd</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="phone-page" data-state="join">
+  <main class="phone">
+    <div class="topbar">
+      <button class="me" id="meBlock" type="button" disabled>
+        <span class="avatar" id="meAvatar">👟</span>
+        <span>
+          <span class="n" id="meName">Stappenwedstrijd</span>
+          <span class="u" id="meUnit"></span>
+        </span>
+      </button>
+      <div class="pill"><span class="dot" id="stateDot"></span><span id="roundLabel">Geen ronde</span></div>
+    </div>
+
+    <div class="alert sticky hidden" id="netError" role="alert"></div>
+
+    <!-- Join: name, unit, consent. The tap also unlocks the motion sensor on iOS. -->
+    <section class="card" id="joinCard">
+      <h2>Doe mee</h2>
+      <form class="form" id="joinForm" autocomplete="off">
+        <label>Bijnaam
+          <input type="text" id="userName" maxlength="30" required placeholder="bijv. Tim" autocapitalize="words" enterkeyhint="next">
+        </label>
+        <label>Unit of team (mag leeg)
+          <input type="text" id="unit" maxlength="30" placeholder="bijv. Blauw" list="unitList" autocapitalize="words" enterkeyhint="done">
+          <datalist id="unitList"></datalist>
+        </label>
+        <p class="intro">We tellen je stappen alleen tijdens een ronde. Laat het scherm aan (niet vergrendelen); in je hand of je zak mag allebei. We wissen je bijnaam, unit en stappen na afloop van de demo.</p>
+        <label class="consent">
+          <input type="checkbox" id="consent" required>
+          <span>Ik doe vrijwillig mee</span>
+        </label>
+        <details class="more-info">
+          <summary>Wat meten we precies?</summary>
+          We gebruiken alleen de bewegingssensor van deze telefoon, en alleen tijdens een ronde.
+          Geen locatie, geen foto's, geen geluid. We bewaren je bijnaam, unit en stappen tot na afloop
+          van de demo; daarna wissen we alles. Stoppen kan altijd: sluit deze pagina.
+        </details>
+        <div class="alert hidden" id="joinError" role="alert"></div>
+        <button class="btn wide big" type="submit" id="joinBtn">Doe mee</button>
+        <!-- iPhone only: Safari asks for the motion sensor on this tap. -->
+        <p class="join-hint hidden" id="permHint">Je telefoon vraagt zo om 'Beweging en richting'. Kies <b>Sta toe</b>.</p>
+      </form>
+    </section>
+
+    <!-- After a reload on iOS: one tap to unlock the sensor again. -->
+    <section class="card resume hidden" id="resumeCard">
+      <div class="who-big" id="resumeName"></div>
+      <div class="muted">Tik om weer mee te doen</div>
+      <button class="btn wide big" type="button" id="resumeBtn">Verder</button>
+    </section>
+
+    <section class="card hero hidden" id="ringCard">
+      <div class="ring-wrap" id="ringWrap">
+        <svg viewBox="0 0 220 220" aria-hidden="true">
+          <defs>
+            <linearGradient id="ringGradient" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#8be3ff"/><stop offset="100%" stop-color="#2fa8de"/>
+            </linearGradient>
+          </defs>
+          <circle class="ring-track" cx="110" cy="110" r="94"></circle>
+          <circle class="ring-fill" cx="110" cy="110" r="94" id="ringFill"></circle>
+        </svg>
+        <div class="ring-center" aria-label="Stappen">
+          <div class="label" id="ringLabel">Stappen</div>
+          <div class="big num" id="ringBig">0</div>
+          <div class="sub" id="ringSub"></div>
+        </div>
+      </div>
+      <div class="ring-state" id="ringState" aria-live="polite"></div>
+      <div class="msg" id="msg" role="status" aria-live="polite"></div>
+      <!-- After the official result: your own comparison (from the semantic layer, a fixed text, no AI). -->
+      <div class="mine hidden" id="mine" role="status" aria-live="polite">
+        <div class="mine-kop" id="mineKop"></div>
+        <div class="mine-regel" id="mineRegel"></div>
+      </div>
+      <p class="note hidden" id="screenNote">Je scherm was even uit; die stappen ontbreken.</p>
+    </section>
+
+    <section class="tiles hidden" id="tiles">
+      <div class="tile t-time"><div class="i" data-icon="clock"></div><div class="v num" id="tTime">–</div><div class="l">seconden</div></div>
+      <div class="tile"><div class="i" data-icon="trophy"></div><div class="v num" id="tRank">–</div><div class="l">plek</div></div>
+      <div class="tile t-players"><div class="i" data-icon="users"></div><div class="v num" id="tPlayers">0</div><div class="l">lopers</div></div>
+    </section>
+
+    <section class="card hidden" id="barsCard">
+      <h2>Jouw ritme <span class="muted" style="font-weight:400">stappen per 5 seconden</span></h2>
+      <svg class="bars" id="bars" preserveAspectRatio="xMidYMid meet"></svg>
+    </section>
+
+    <section class="card hidden" id="boardCard">
+      <h2>Ranglijst</h2>
+      <ul class="list" id="board"></ul>
+    </section>
+
+    <section class="card hidden" id="testCard">
+      <h2>Testmodus</h2>
+      <div class="row" style="display:flex; gap:8px">
+        <button class="btn ghost" style="flex:1" type="button" id="testStep">+1 stap</button>
+        <button class="btn ghost" style="flex:1" type="button" id="testAuto">Auto-lopen: uit</button>
+      </div>
+      <p class="muted" style="font-size:13px" id="sensorInfo"></p>
+    </section>
+  </main>
+  <script type="module" src="/static/js/phone.js"></script>
+</body>
+</html>

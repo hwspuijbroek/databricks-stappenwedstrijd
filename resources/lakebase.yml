@@ -1,0 +1,9 @@
+# Een eigen database in het bestaande Lakebase-project (Free Edition: één project per account).
+# De app maakt daarin zelf het schema 'stappen' aan en is daar eigenaar van.
+resources:
+  postgres_databases:
+    stappen_db:
+      parent: projects/${var.lakebase_project}/branches/${var.lakebase_branch}
+      database_id: stappen
+      postgres_database: stappen
+      role: projects/${var.lakebase_project}/branches/${var.lakebase_branch}/roles/${var.lakebase_owner_role}

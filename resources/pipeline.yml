@@ -1,0 +1,19 @@
+# De pipeline (SDP, serverless, alleen SQL): brons -> silver (controle met afkeurreden) -> gold_standings (view).
+# De pipeline zelf is getriggerd; continu draaien gebeurt alleen tijdens een sessie, via de job stappen_stand.
+resources:
+  pipelines:
+    stappen_pipeline:
+      name: stappenwedstrijd-pipeline
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.stappen_schema.name}
+      serverless: true
+      root_path: ../src/pipeline
+      # De event log als tabel in Unity Catalog: de tellingen per regel (expectations) zijn daar leesbaar voor het
+      # dashboard, zonder event_log(), dat alleen de eigenaar mag aanroepen.
+      event_log:
+        catalog: ${var.catalog}
+        schema: ${resources.schemas.stappen_schema.name}
+        name: pipeline_logboek
+      libraries:
+        - glob:
+            include: ../src/pipeline/transformations/**

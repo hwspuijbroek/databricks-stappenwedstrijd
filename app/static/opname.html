@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08171c">
+  <title>Opname - Stappenwedstrijd</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="phone-page opname-page" data-state="klaar">
+  <main class="phone">
+    <section class="card">
+      <h2>Opname voor de stappenteller</h2>
+      <p class="intro">Loop een vast aantal stappen en tel hardop mee. De telefoon bewaart de ruwe bewegingsdata;
+        daarmee stellen we de stappenteller af. Er gaan geen namen mee, alleen de beweging.</p>
+      <form class="form" id="setup" autocomplete="off">
+        <label>Waar zit de telefoon?
+          <select id="label">
+            <option value="hand">In je hand</option>
+            <option value="zak">In je broekzak</option>
+            <option value="schudden">Schudden (niet lopen)</option>
+            <option value="anders">Anders</option>
+          </select>
+        </label>
+        <label>Aantal stappen dat je gaat lopen
+          <input type="number" id="counted" min="0" max="5000" value="100" inputmode="numeric">
+        </label>
+        <label id="codeWrap">Organisatorcode
+          <input type="password" id="code" autocomplete="off" spellcheck="false">
+        </label>
+        <button class="btn big wide" type="submit" id="startBtn">Start opname</button>
+      </form>
+    </section>
+
+    <section class="card hidden" id="live">
+      <div class="tiles">
+        <div class="tile"><div class="v num" id="secs">0</div><div class="l">seconden</div></div>
+        <div class="tile"><div class="v num" id="newCount">0</div><div class="l">huidige teller</div></div>
+      </div>
+      <p class="muted" id="samples">0 metingen</p>
+      <button class="btn big wide" type="button" id="stopBtn">Stop</button>
+    </section>
+
+    <section class="card hidden" id="save">
+      <form class="form" id="saveForm">
+        <label>Hoeveel stappen liep je echt?
+          <input type="number" id="truth" min="0" max="5000" inputmode="numeric">
+        </label>
+        <label>Opmerking (mag leeg)
+          <input type="text" id="note" maxlength="300" placeholder="bijv. rustig tempo, trap op">
+        </label>
+        <label class="hidden" id="code2Wrap">Organisatorcode
+          <input type="password" id="code2" autocomplete="off" spellcheck="false">
+        </label>
+        <button class="btn big wide" type="submit" id="saveBtn">Bewaar</button>
+        <button class="btn wide secondary" type="button" id="againBtn">Opnieuw, niet bewaren</button>
+      </form>
+    </section>
+
+    <div class="alert hidden" id="msg" role="status"></div>
+  </main>
+  <script type="module" src="/static/js/opname.js"></script>
+</body>
+</html>

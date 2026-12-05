@@ -1,0 +1,11 @@
+# AI/BI-dashboard op de metric views en de metingen (via Zerobus binnengekomen). Gepubliceerd met de rechten van de
+# eigenaar (embed_credentials), zodat kijkers geen tabelrechten nodig hebben.
+resources:
+  dashboards:
+    stappen_dashboard:
+      display_name: Stappenwedstrijd
+      file_path: ../dashboards/stappenwedstrijd.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalog}
+      dataset_schema: ${var.schema}
+      embed_credentials: true

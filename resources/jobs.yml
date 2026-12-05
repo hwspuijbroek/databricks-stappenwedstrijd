@@ -1,0 +1,179 @@
+# De pipeline zelf is getriggerd (resources/pipeline.yml); de job stappen_stand laat hem tijdens een sessie continu
+# draaien (een continue job met een pipeline-taak zet de pipeline in continue modus). Beide jobs staan standaard
+# GEPAUZEERD; de app zet ze aan bij "Nieuwe ronde" en weer uit (10 minuten geen ronde, 60 minuten sessie, of de
+# organisator stopt).
+# De app-SP krijgt CAN_MANAGE (nodig om de trigger te pauzeren); bekende grens (README, Grenzen).
+resources:
+  jobs:
+    stappen_stand:
+      name: stappenwedstrijd-stand-continu
+      continuous:
+        pause_status: PAUSED
+      tasks:
+        - task_key: pipeline
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.stappen_pipeline.id}
+      permissions:
+        - service_principal_name: ${resources.apps.stappen_app.service_principal_client_id}
+          level: CAN_MANAGE
+
+    # De opzet van wat een bundle zelf niet kent, in volgorde: de bronze-tabellen (Zerobus maakt of wijzigt nooit
+    # een tabel), een pipeline-run (daarna bestaan silver en gold), de semantische laag (views, metric views,
+    # functies), dan naast elkaar de toetsen en de rechten van de app, en als laatste de tags (PII).
+    # tools/deploy.sh draait hem na elke deploy;
+    # alles is IF NOT EXISTS, OR REPLACE of GRANT, dus vaker draaien kan. De SQL staat in sql/; waarom een
+    # Python-taak en geen SQL-bestandstaak: zie src/opzet/sql_stap.py.
+    stappen_opzet:
+      name: stappenwedstrijd-opzet
+      timeout_seconds: 1800
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: bronze
+          spark_python_task:
+            python_file: ../src/opzet/sql_stap.py
+            parameters:
+              - ${workspace.file_path}/sql/bronze.sql
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${resources.schemas.stappen_schema.name}
+              - --warehouse-id
+              - ${var.warehouse_id}
+          environment_key: standaard
+        - task_key: pipeline
+          depends_on:
+            - task_key: bronze
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.stappen_pipeline.id}
+        - task_key: semantisch
+          depends_on:
+            - task_key: pipeline
+          spark_python_task:
+            python_file: ../src/opzet/sql_stap.py
+            parameters:
+              - ${workspace.file_path}/sql/semantic.sql
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${resources.schemas.stappen_schema.name}
+              - --warehouse-id
+              - ${var.warehouse_id}
+          environment_key: standaard
+        # Zoekt de service principal van de app op bij het draaien: bestaat de app nog niet (eerste
+        # installatie), dan slaat deze taak de GRANT-regels over en draait deploy.sh hem later nog eens.
+        - task_key: rechten
+          depends_on:
+            - task_key: semantisch
+          spark_python_task:
+            python_file: ../src/opzet/sql_stap.py
+            parameters:
+              - ${workspace.file_path}/sql/rechten.sql
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${resources.schemas.stappen_schema.name}
+              - --warehouse-id
+              - ${var.warehouse_id}
+              - --app-name
+              - ${var.app_name}
+          environment_key: standaard
+        # Toetsen op het platform (sql/toetsen.sql): het feit is goud plus de voorbeeldhistorie, en de getallen van de
+        # telefoon en Genie kloppen met een losse berekening. Een verschil laat de uitrol falen.
+        - task_key: toetsen
+          depends_on:
+            - task_key: semantisch
+          spark_python_task:
+            python_file: ../src/opzet/sql_stap.py
+            parameters:
+              - ${workspace.file_path}/sql/toetsen.sql
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${resources.schemas.stappen_schema.name}
+              - --warehouse-id
+              - ${var.warehouse_id}
+          environment_key: standaard
+        # Tags in Unity Catalog (PII op elke bijnaam), als laatste: ontbreekt de governed tag class.name (of het recht
+        # om hem toe te kennen), dan faalt deze taak en daarmee de uitrol; alles daarvoor staat dan al (docs/VEREISTEN.md).
+        - task_key: tags
+          depends_on:
+            - task_key: rechten
+          spark_python_task:
+            python_file: ../src/opzet/sql_stap.py
+            parameters:
+              - ${workspace.file_path}/sql/tags.sql
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${resources.schemas.stappen_schema.name}
+              - --warehouse-id
+              - ${var.warehouse_id}
+          environment_key: standaard
+      environments:
+        - environment_key: standaard
+          spec:
+            environment_version: '4'
+            dependencies:
+              - databricks-sdk>=0.172
+
+    # Tweede lijn: stopt de stand als de app weg is (oude hartslag) of de sessie te lang loopt, en draait tijdens een
+    # sessie de twee alerts (resources/alerts.yml).
+    # Pauzeert zichzelf als er niets meer loopt; de app zet hem aan bij de start van een sessie.
+    stappen_wacht:
+      name: stappenwedstrijd-veiligheidswacht
+      schedule:
+        quartz_cron_expression: '0 0/15 * * * ?'
+        timezone_id: Europe/Amsterdam
+        pause_status: PAUSED
+      timeout_seconds: 600
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+      tasks:
+        - task_key: wacht
+          spark_python_task:
+            python_file: ../src/wacht/veiligheidswacht.py
+            parameters:
+              - ${resources.jobs.stappen_stand.id}
+              - '{{job.id}}'
+              - /Volumes/${var.catalog}/${var.schema}/sessie/hartslag.json
+          environment_key: standaard
+        # De twee alerts (resources/alerts.yml), alleen als de sessie nog loopt: de wacht zet de taakwaarde
+        # sessie_loopt. Zo maakt de laatste run na een sessie de warehouse niet nog eens wakker. De rem hierboven hangt
+        # nergens van af; ook als de wacht faalt, slaat dit over (de wacht mailt dan zelf).
+        - task_key: sessie_loopt
+          depends_on:
+            - task_key: wacht
+          condition_task:
+            op: EQUAL_TO
+            left: '{{tasks.wacht.values.sessie_loopt}}'
+            right: ja
+        - task_key: alert_achterstand
+          depends_on:
+            - task_key: sessie_loopt
+              outcome: 'true'
+          timeout_seconds: 300
+          alert_task:
+            alert_id: ${resources.alerts.stappen_achterstand.id}
+            warehouse_id: ${var.warehouse_id}
+            subscribers:
+              - user_name: ${workspace.current_user.userName}
+        - task_key: alert_niet_meegeteld
+          depends_on:
+            - task_key: sessie_loopt
+              outcome: 'true'
+          timeout_seconds: 300
+          alert_task:
+            alert_id: ${resources.alerts.stappen_niet_meegeteld.id}
+            warehouse_id: ${var.warehouse_id}
+            subscribers:
+              - user_name: ${workspace.current_user.userName}
+      environments:
+        - environment_key: standaard
+          spec:
+            environment_version: '4'
+            dependencies:
+              - databricks-sdk>=0.172
+      permissions:
+        - service_principal_name: ${resources.apps.stappen_app.service_principal_client_id}
+          level: CAN_MANAGE

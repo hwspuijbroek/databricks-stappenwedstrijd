@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="940" viewBox="0 0 1600 940" font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <title>Stappenwedstrijd: architectuur op Databricks</title>
+  <desc>Telefoons sturen stappen naar een Databricks App; Zerobus Ingest schrijft ze in Delta Lake; een Lakeflow-pipeline controleert en rekent de stand uit; Lakebase houdt rondes en aanmeldingen bij; het scorebord leest de live stand rechtstreeks uit goud; een semantische laag in Unity Catalog (één woordenboek) bedient na de ronde het AI-verslag (AI Functions), Genie, het AI/BI-dashboard en het persoonlijke bericht op de telefoon. Alles behalve de telefoon draait op Databricks.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#08171c"/><stop offset="1" stop-color="#0f2a33"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8be3ff"/><stop offset="1" stop-color="#2fa8de"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#46c2ee"/>
+    </marker>
+    <marker id="arrowg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5ee08a"/>
+    </marker>
+    <style>
+      .box { fill: rgba(255,255,255,0.06); stroke: rgba(139,227,255,0.35); stroke-width: 1.5; }
+      .hot { fill: rgba(70,194,238,0.14); stroke: #46c2ee; stroke-width: 2; }
+      .ai { fill: rgba(255,200,87,0.10); stroke: rgba(255,200,87,0.6); stroke-width: 1.5; }
+      .h { fill: #f1f7f9; font-size: 21px; font-weight: 700; }
+      .t { fill: #b9ccd2; font-size: 15.5px; }
+      .p { fill: #ff8a6b; font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+      .flow { stroke: #46c2ee; stroke-width: 3; fill: none; marker-end: url(#arrow); }
+      .soft { stroke: #46c2ee; stroke-width: 2; fill: none; stroke-dasharray: 6 6; marker-end: url(#arrow); opacity: 0.85; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="940" fill="url(#bg)"/>
+
+  <!-- title -->
+  <text x="40" y="66" fill="#f1f7f9" font-size="40" font-weight="800">Stappen<tspan fill="#8be3ff">wedstrijd</tspan><tspan fill="#b9ccd2" font-size="26" font-weight="600">  ·  zo draait het op Databricks</tspan></text>
+  <text x="40" y="102" fill="#b9ccd2" font-size="20">Streaming, lakehouse, operationele database, app, semantische laag en AI: één platform, van stap tot inzicht</text>
+
+  <!-- outside Databricks: the phone -->
+  <text x="40" y="168" fill="#8be3ff" font-size="13" font-weight="700" letter-spacing="1.5">BUITEN</text>
+  <rect class="box" x="40" y="182" width="250" height="160" rx="18"/>
+  <text x="60" y="222" class="h">📱 Telefoons</text>
+  <text x="60" y="252" class="t">bewegingssensor; de</text>
+  <text x="60" y="273" class="t">stappenteller draait in</text>
+  <text x="60" y="294" class="t">de browser (+ bots)</text>
+  <text x="60" y="322" class="t" fill="#8ea7ae">geen app-installatie</text>
+
+  <rect class="box" x="40" y="560" width="250" height="140" rx="18"/>
+  <text x="60" y="598" class="h">📈 Jouw vooruitgang</text>
+  <text x="60" y="628" class="t">"14 stappen meer dan</text>
+  <text x="60" y="649" class="t">je vorige ronde", op</text>
+  <text x="60" y="670" class="t">je eigen telefoon</text>
+
+  <!-- the Databricks platform -->
+  <rect x="320" y="140" width="1250" height="672" rx="26" fill="rgba(255,54,33,0.035)" stroke="#ff5a3c" stroke-width="2.5"/>
+  <rect x="344" y="124" width="398" height="32" rx="16" fill="#0b1d24" stroke="#ff5a3c" stroke-width="2"/>
+  <text x="362" y="146" fill="#ff8a6b" font-size="17" font-weight="800" letter-spacing="0.5">DATABRICKS · Data Intelligence Platform</text>
+
+  <!-- row 1: the stream -->
+  <rect class="box" x="350" y="182" width="275" height="160" rx="18"/>
+  <text x="370" y="208" class="p">DATABRICKS APPS</text>
+  <text x="370" y="236" class="h">App: de gateway</text>
+  <text x="370" y="264" class="t">controle en aanmelding;</text>
+  <text x="370" y="285" class="t">scorebord en telefoon-</text>
+  <text x="370" y="306" class="t">pagina (FastAPI)</text>
+
+  <rect class="hot" x="651" y="182" width="275" height="160" rx="18"/>
+  <text x="671" y="208" class="p">ZEROBUS INGEST</text>
+  <text x="671" y="236" class="h">⚡ Push naar Delta</text>
+  <text x="671" y="264" class="t">geen Kafka, geen cluster;</text>
+  <text x="671" y="285" class="t">bevestigd in ± 0,1 s</text>
+
+  <rect class="box" x="952" y="182" width="275" height="160" rx="18"/>
+  <text x="972" y="208" class="p">DELTA LAKE</text>
+  <text x="972" y="236" class="h">Bronze</text>
+  <text x="972" y="264" class="t">elke stap-update en</text>
+  <text x="972" y="285" class="t">aanmelding, ruw en</text>
+  <text x="972" y="306" class="t">alleen toevoegen</text>
+
+  <rect class="box" x="1253" y="182" width="290" height="160" rx="18"/>
+  <text x="1273" y="208" class="p">LAKEFLOW PIPELINES</text>
+  <text x="1273" y="236" class="h">Controle en stand</text>
+  <text x="1273" y="264" class="t">afkeuren met reden;</text>
+  <text x="1273" y="285" class="t">silver (gecontroleerd) en</text>
+  <text x="1273" y="306" class="t">gold_standings (een view)</text>
+
+  <path class="flow" d="M292 262 H346"/>
+  <path class="flow" d="M627 262 H647"/>
+  <path class="flow" d="M928 262 H948"/>
+  <path class="flow" d="M1229 262 H1249"/>
+
+  <!-- row 2: operational state and the semantic layer -->
+  <rect class="box" x="350" y="380" width="275" height="130" rx="18"/>
+  <text x="370" y="406" class="p">LAKEBASE</text>
+  <text x="370" y="434" class="h">Postgres</text>
+  <text x="370" y="462" class="t">rondes en aanmeldingen</text>
+  <text x="370" y="483" class="t">(operationeel, direct)</text>
+  <path class="soft" d="M487 378 V346"/>
+
+  <rect class="hot" x="651" y="380" width="892" height="130" rx="18"/>
+  <text x="671" y="406" class="p">UNITY CATALOG · SEMANTISCHE LAAG</text>
+  <text x="671" y="434" class="h">Eén woordenboek voor alle schermen na de ronde</text>
+  <text x="671" y="462" class="t">wat een ronde, een loper, stappen en tempo zijn, één keer vastgelegd (metric view wedstrijdcijfers)</text>
+  <text x="671" y="483" class="t">plus vaste vragen als functies: vooruitgang, unit_vergelijking, ronde_verslag, ronde_persoonlijk</text>
+  <path class="flow" d="M1398 344 V376"/>
+
+  <!-- row 3: what people see -->
+  <path d="M1097 512 V540 M788 540 H1398" stroke="#46c2ee" stroke-width="3" fill="none"/>
+  <path class="flow" d="M788 540 V556"/>
+  <path class="flow" d="M1089 540 V556"/>
+  <path class="flow" d="M1398 540 V556"/>
+
+  <rect class="box" x="350" y="560" width="275" height="140" rx="18"/>
+  <text x="370" y="586" class="p">DATABRICKS APPS</text>
+  <text x="370" y="614" class="h">🏆 Scorebord</text>
+  <text x="370" y="642" class="t">live stand rechtstreeks uit</text>
+  <text x="370" y="663" class="t">goud; na de ronde het verslag</text>
+
+  <rect class="ai" x="651" y="560" width="275" height="140" rx="18"/>
+  <text x="671" y="586" class="p">AI FUNCTIONS</text>
+  <text x="671" y="614" class="h">✨ AI-verslag</text>
+  <text x="671" y="642" class="t">de feiten van de ronde in</text>
+  <text x="671" y="663" class="t">zinnen (ai_gen, in SQL)</text>
+
+  <rect class="ai" x="952" y="560" width="275" height="140" rx="18"/>
+  <text x="972" y="586" class="p">GENIE</text>
+  <text x="972" y="614" class="h">💬 Vraag het</text>
+  <text x="972" y="642" class="t">"Wie was gisteren de beste?"</text>
+  <text x="972" y="663" class="t">antwoord mét de SQL</text>
+
+  <rect class="box" x="1253" y="560" width="290" height="140" rx="18"/>
+  <text x="1273" y="586" class="p">AI/BI DASHBOARDS</text>
+  <text x="1273" y="614" class="h">📊 Dashboard</text>
+  <text x="1273" y="642" class="t">rondes, units, tempo en de</text>
+  <text x="1273" y="663" class="t">Zerobus-systeemtabel</text>
+
+  <!-- the live path: gold (gold_standings) via the warehouse to the app, every 2 s, and on to the scoreboard -->
+  <path d="M1398 180 V166 H487 V178" stroke="#5ee08a" stroke-width="3" fill="none" marker-end="url(#arrowg)"/>
+  <text x="760" y="160" fill="#5ee08a" font-size="13.5" font-weight="700">live stand uit goud (gold_standings), via de warehouse, elke 2 s</text>
+  <path d="M350 320 H336 V600 H346" stroke="#5ee08a" stroke-width="3" fill="none" marker-end="url(#arrowg)"/>
+
+  <!-- control: the app starts and stops the pipeline (session and brakes) -->
+  <path d="M612 344 V361 H1290 V348" stroke="#ffc857" stroke-width="2" stroke-dasharray="5 5" fill="none"/>
+  <text x="640" y="374" fill="#ffc857" font-size="12.5" font-weight="700">start en stop (sessie, remmen)</text>
+
+  <!-- back to the phone: the personal message comes from the app -->
+  <path class="flow" d="M348 630 H294"/>
+
+  <!-- governance inside the platform -->
+  <rect x="350" y="730" width="1193" height="58" rx="14" fill="rgba(94,224,138,0.08)" stroke="rgba(94,224,138,0.45)" stroke-width="1.5"/>
+  <text x="372" y="766" fill="#f1f7f9" font-size="19" font-weight="700">🔐 Unity Catalog</text>
+  <text x="550" y="766" fill="#b9ccd2" font-size="17.5">rechten, lineage, tags (PII) en vaste functies op één plek; AI blijft binnen het platform</text>
+
+  <!-- measured -->
+  <text x="40" y="834" fill="#8ea7ae" font-size="16.5">Gemeten op Databricks Free Edition (5 december 2026): telefoon → Zerobus 0,1 s · door de pipeline ± 5 s · scorebord ± 7 s (p95 ± 10 s) · officieel ± 7 s na het einde</text>
+  <text x="40" y="859" fill="#8ea7ae" font-size="15.5">Wie praat met wie: telefoon → app via de werkruimte-login (HTTPS) · app → Zerobus, Lakebase, warehouse, Genie en jobs als eigen service principal (OAuth) · pipeline en jobs als eigenaar</text>
+  <text x="40" y="884" fill="#8ea7ae" font-size="15.5"><tspan fill="#46c2ee" font-weight="700">━ data</tspan>  ·  <tspan fill="#5ee08a" font-weight="700">━ live stand</tspan>  ·  <tspan fill="#ffc857" font-weight="700">┅ besturing</tspan>: de app start en stopt de pipeline; valt de app weg, dan stopt een veiligheidswacht (een job, elk kwartier) hem</text>
+  <text x="1560" y="920" fill="#5c7880" font-size="14.5" text-anchor="end">Persoonlijk project · geïnspireerd door Zerostream (Databricks) · details: README</text>
+</svg>

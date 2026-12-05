@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#08171c">
+  <title>Stand - Stappenwedstrijd</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="stand-page" data-state="none">
+  <main class="stand">
+    <header>
+      <h1>Stappen<span>wedstrijd</span></h1>
+      <div class="head-mid">
+        <!-- Polling problems: separate from the organizer's messages, which stay until the next action. -->
+        <div class="conn hidden" id="pollError" role="status"></div>
+        <div class="platform" id="platform"></div>
+      </div>
+      <div class="pill"><span class="dot" id="stateDot"></span><span id="roundLabel">Geen ronde</span></div>
+    </header>
+
+    <!-- One screen in every state: the left column is fixed, the lists in the middle and on the right adapt. -->
+    <div class="grid">
+      <div class="left" id="left">
+        <section class="card ring-card" id="ringCard">
+          <div class="ring-wrap" id="ringWrap" role="timer" aria-label="Samen 0 stappen">
+            <svg viewBox="0 0 220 220" aria-hidden="true">
+              <defs>
+                <linearGradient id="ringGradient" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#8be3ff"/><stop offset="100%" stop-color="#2fa8de"/>
+                </linearGradient>
+              </defs>
+              <circle class="ring-track" cx="110" cy="110" r="94"></circle>
+              <circle class="ring-fill" cx="110" cy="110" r="94" id="ringFill"></circle>
+            </svg>
+            <div class="ring-center" aria-hidden="true">
+              <div class="label" id="ringLabel">Samen</div>
+              <div class="big num" id="ringBig">0</div>
+              <div class="sub" id="ringSub">stappen</div>
+            </div>
+          </div>
+          <!-- The state of the round under the ring: inside the circle only one short word fits. -->
+          <div class="ring-state" id="ringState" aria-live="polite"></div>
+          <div class="tiles">
+            <div class="tile"><div class="i" data-icon="steps"></div><div class="v num" id="tTotal">0</div><div class="l">samen</div></div>
+            <div class="tile"><div class="i" data-icon="users"></div><div class="v num" id="tPlayers">0</div><div class="l">lopers</div></div>
+            <div class="tile"><div class="i" data-icon="teams"></div><div class="v num" id="tUnits">0</div><div class="l">units</div></div>
+          </div>
+          <div class="controls">
+            <div class="row">
+              <select id="duration" aria-label="Duur van de ronde">
+                <option value="60">1 min</option>
+                <option value="120" selected>2 min</option>
+                <option value="180">3 min</option>
+              </select>
+              <select id="bots" aria-label="Aantal bots">
+                <option value="0">0 bots</option>
+                <option value="4">4 bots</option>
+                <option value="8">8 bots</option>
+                <option value="12">12 bots</option>
+              </select>
+            </div>
+            <button class="btn wide" id="primary">Nieuwe ronde</button>
+            <!-- Asked once, kept in this browser (no window.prompt: embedded browsers and kiosks do not support it). -->
+            <form class="code-form hidden" id="codeForm" autocomplete="off">
+              <label class="code-label" for="codeInput" id="codeLabel">Organisatorcode</label>
+              <div class="row">
+                <input type="password" id="codeInput" autocomplete="off" spellcheck="false" placeholder="Organisatorcode">
+                <button class="btn" type="submit" id="codeBtn">OK</button>
+              </div>
+            </form>
+            <div class="alert hidden" id="error" role="alert"></div>
+            <label class="toggle"><input type="checkbox" id="recapOn" checked> AI-verslag na elke ronde</label>
+            <div class="hint">Spatiebalk = volgende stap</div>
+            <div class="session" id="sessionLine"></div>
+          </div>
+        </section>
+
+        <!-- The platform under the game, live, in the order a step travels. -->
+        <section class="card live-strip" id="liveStrip">
+          <h2>Het platform, live</h2>
+          <ol class="flow">
+            <li><span class="l">Telefoon → app</span><span class="v num" id="lPhone">–</span></li>
+            <li><span class="l">Veilig vastgelegd (Zerobus)</span><span class="v num" id="lAcked">0</span></li>
+            <li><span class="l">Lakehouse rekent de stand uit</span><span class="v num" id="lLag">–</span></li>
+            <li><span class="l">Updates per seconde</span><span class="v num" id="lRate">0</span></li>
+          </ol>
+        </section>
+      </div>
+
+      <div class="mid" id="mid">
+        <!-- Before the start: a big invitation to scan, with the leaderboard under it. -->
+        <section class="card qr hero-qr" id="heroQr">
+          <img src="/api/qr.svg" alt="QR-code naar de stappenteller">
+          <div class="qr-text">
+            <div class="call">Scan en doe mee</div>
+            <div class="sub">met een telefoon die al is ingelogd</div>
+          </div>
+        </section>
+
+        <section class="card hidden" id="boardCard">
+          <div class="board-head">
+            <h2 id="boardTitle">Ranglijst <span class="lag hidden" id="lagLabel"><span class="dot"></span><span id="lagText"></span></span></h2>
+            <div class="winner hidden" id="winner">
+              <span class="t" id="winnerIcon" aria-hidden="true">🏆</span>
+              <div class="wt">
+                <div class="line" id="winnerLine"></div>
+                <div class="detail" id="winnerDetail"></div>
+                <span class="badge" id="winnerBadge"></span>
+              </div>
+            </div>
+          </div>
+          <ul class="list" id="players"></ul>
+        </section>
+
+        <!-- Questions to Genie (Conversation API), with the SQL it wrote: no black box. -->
+        <section class="card genie hidden" id="genieCard">
+          <div class="genie-head">
+            <h2><span class="i" data-icon="spark"></span>Vraag het Genie</h2>
+            <form class="genie-form" id="genieForm" autocomplete="off">
+              <input type="text" id="genieQ" maxlength="300" placeholder="Stel een vraag over de wedstrijd" aria-label="Vraag aan Genie">
+              <button class="btn" type="submit" id="genieBtn">Vraag</button>
+            </form>
+          </div>
+          <div class="chips" id="genieChips"></div>
+          <div class="genie-status muted" id="genieStatus" role="status" aria-live="polite"></div>
+          <div class="genie-answer hidden" id="genieAnswer">
+            <div class="genie-text" id="genieText"></div>
+            <div class="genie-label muted" id="genieLabel"></div>
+            <div class="genie-table-wrap" id="genieTableWrap"><table class="genie-table" id="genieTable"></table></div>
+            <details class="genie-sql" id="genieDetails" open><summary id="genieSqlLabel">De SQL van Genie</summary><pre id="genieSql"></pre></details>
+          </div>
+        </section>
+      </div>
+
+      <div class="side" id="side">
+        <section class="card units-card" id="unitsCard">
+          <h2>Units</h2>
+          <ul class="list" id="units"></ul>
+        </section>
+
+        <!-- Only while a round runs: every update as it arrives. -->
+        <section class="card ticker-card" id="tickerCard">
+          <h2>Laatste updates</h2>
+          <ul class="ticker" id="ticker" aria-label="Laatste updates"></ul>
+        </section>
+
+        <section class="card qr hidden" id="smallQr">
+          <img src="/api/qr.svg" alt="QR-code naar de stappenteller">
+          <div class="call">Scan en doe mee</div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <div class="overlay hidden" id="overlay" aria-hidden="true"></div>
+  <script type="module" src="/static/js/stand.js"></script>
+</body>
+</html>

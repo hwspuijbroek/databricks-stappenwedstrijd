@@ -1,0 +1,64 @@
+# Eén app: telefoonpagina (/), scorebord (/stand) en de API. De app is de gateway: hij controleert en stuurt
+# door naar Zerobus; de stand komt uit het lakehouse (gold_standings). Lakebase: rondes en aanmeldingen.
+# De app gebruikt zijn eigen service principal, voor Zerobus, Lakebase, de warehouse en de jobs.
+resources:
+  apps:
+    stappen_app:
+      name: ${var.app_name}
+      description: Stappenwedstrijd - telefoons als stappentellers, Zerobus naar Delta, pipeline, stand uit het lakehouse
+      source_code_path: ../app
+      config:
+        command: ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+        env:
+          - name: STEP_EVENTS_TABLE
+            value: ${var.catalog}.${var.schema}.bronze_step_events
+          - name: JOIN_EVENTS_TABLE
+            value: ${var.catalog}.${var.schema}.bronze_join_events
+          - name: PIPELINE_JOB_ID
+            value: ${resources.jobs.stappen_stand.id}
+          - name: WATCH_JOB_ID
+            value: ${resources.jobs.stappen_wacht.id}
+          - name: HEARTBEAT_PATH
+            value: /Volumes/${var.catalog}/${var.schema}/sessie/hartslag.json
+          - name: OPNAME_DIR
+            value: /Volumes/${var.catalog}/${var.schema}/sessie/opnames
+          - name: ZEROBUS_REGION
+            value: ${var.zerobus_region}
+          - name: ZEROBUS_ENABLED
+            value: "true"
+          - name: LAKEBASE_ENDPOINT
+            value_from: lakebase
+          - name: ORGANIZER_CODE
+            value_from: organizer
+          - name: DASHBOARD_URL
+            value: ${workspace.host}/sql/dashboardsv3/${resources.dashboards.stappen_dashboard.id}/published
+          - name: GENIE_URL
+            value: ${workspace.host}/genie/rooms/${resources.genie_spaces.stappen_genie.id}
+          - name: GENIE_SPACE_ID
+            value: ${resources.genie_spaces.stappen_genie.id}
+          - name: DATABRICKS_WAREHOUSE_ID
+            value_from: warehouse
+      resources:
+        - name: lakebase
+          description: Rondes en aanmeldingen (operationeel)
+          postgres:
+            branch: projects/${var.lakebase_project}/branches/${var.lakebase_branch}
+            database: ${resources.postgres_databases.stappen_db.name}
+            permission: CAN_CONNECT_AND_CREATE
+        - name: genie
+          description: Vragen in gewone taal vanaf het scorebord
+          genie_space:
+            name: Stappenwedstrijd
+            space_id: ${resources.genie_spaces.stappen_genie.id}
+            permission: CAN_RUN
+        - name: organizer
+          description: De organisatorcode (minstens 8 tekens), uit een secret scope; tools/deploy.sh maakt die en zet de code
+          secret:
+            scope: ${var.secret_scope}
+            key: organizer-code
+            permission: READ
+        - name: warehouse
+          description: Warehouse voor de stand (gold_standings) en voor Genie
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE

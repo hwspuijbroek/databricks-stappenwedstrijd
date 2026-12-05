@@ -1,0 +1,38 @@
+# Tests and lint on every push to main and every pull request. No Databricks access needed: the app runs with
+# its in-memory parts (store, sinks, stand, Genie), and the step counter is tested on recorded walks.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Python dependencies (locked)
+        run: uv sync --frozen
+
+      - name: Lint and format (ruff)
+        run: |
+          uvx ruff@0.8.6 check app tools tests src
+          uvx ruff@0.8.6 format --check app tools tests src
+
+      - name: App and SQL contract tests (pytest)
+        run: uv run pytest -q
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Step counter tests, including recorded walks (node)
+        run: node --test tests/*.test.mjs

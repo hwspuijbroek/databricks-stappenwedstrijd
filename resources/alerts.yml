@@ -1,0 +1,101 @@
+# Twee SQL-alerts (alerts v2) voor de presentator: loopt het scorebord achter, en tellen er metingen niet mee?
+# Hun eigen schema staat op PAUSED: een alert met een schema maakt de warehouse wakker, ook als niemand speelt. Ze
+# draaien als alert-taken in de veiligheidswacht (resources/jobs.yml), alleen zolang er een sessie loopt, hooguit elk
+# kwartier. Een alert die afgaat laat de taak niet falen (gemeten 4 december 2026): de mail is het alarm.
+# De mail gaat naar de abonnees van de alert-taak (wie uitrolt), niet vast in git. Geen links in de tekst:
+# ${workspace.host} blijft leeg in de bundle, en de werkruimte-URL hoort niet in git.
+resources:
+  alerts:
+    stappen_achterstand:
+      display_name: Stappenwedstrijd - het scorebord loopt achter
+      warehouse_id: ${var.warehouse_id}
+      custom_summary: 'Stappenwedstrijd: het scorebord loopt {{QUERY_RESULT_VALUE}} s achter (grens 30 s)'
+      custom_description: |
+        De pipeline loopt meer dan 30 seconden achter op de metingen die binnenkomen. Deelnemers zien een oude stand, en de uitslag wordt later officieel.
+
+        Doen: kijk op het scorebord naar "Live uit het lakehouse · … s vertraging". Blijft dat boven 30 s, open in Databricks de pipeline stappenwedstrijd-pipeline en start geen nieuwe ronde tot hij bij is.
+
+        {{QUERY_RESULT_TABLE}}
+
+        Deze mail kijkt tot 15 minuten terug. Is de sessie al voorbij, dan hoef je niets te doen.
+      # Achterstand = de laatste meting die binnenkwam (brons) min de laatste die de pipeline verwerkte (silver of
+      # silver_rejected), over het laatste kwartier. Een terecht afgekeurde slotmeting telt als verwerkt, dus geen vals
+      # alarm. Is er nog niets verwerkt, dan telt hoe lang de eerste meting al wacht: zo valt ook een stilstaande pipeline op.
+      query_text: |
+        WITH binnen AS (
+          SELECT max(received_at) AS t, min(received_at) AS eerste
+          FROM ${var.catalog}.${resources.schemas.stappen_schema.name}.bronze_step_events
+          WHERE received_at > current_timestamp() - INTERVAL 15 MINUTES
+        ),
+        verwerkt AS (
+          SELECT max(received_at) AS t FROM (
+            SELECT received_at FROM ${var.catalog}.${resources.schemas.stappen_schema.name}.silver_step_events
+            WHERE received_at > current_timestamp() - INTERVAL 15 MINUTES
+            UNION ALL
+            SELECT received_at FROM ${var.catalog}.${resources.schemas.stappen_schema.name}.silver_rejected
+            WHERE received_at > current_timestamp() - INTERVAL 15 MINUTES
+          )
+        )
+        SELECT CAST(coalesce(timestampdiff(SECOND, v.t, b.t), timestampdiff(SECOND, b.eerste, current_timestamp()), 0) AS INT)
+                 AS `achterstand (s)`,
+               b.t AS `laatste meting binnen (UTC)`,
+               v.t AS `laatste meting verwerkt (UTC)`
+        FROM binnen b CROSS JOIN verwerkt v
+      evaluation:
+        comparison_operator: GREATER_THAN
+        source:
+          name: achterstand (s)
+          display: achterstand (s)
+        threshold:
+          value:
+            double_value: 30
+        empty_result_state: OK
+      schedule:
+        quartz_cron_schedule: '0 0 4 * * ?'
+        timezone_id: Europe/Amsterdam
+        pause_status: PAUSED
+
+    stappen_niet_meegeteld:
+      display_name: Stappenwedstrijd - metingen niet meegeteld
+      warehouse_id: ${var.warehouse_id}
+      custom_summary: 'Stappenwedstrijd: {{QUERY_RESULT_VALUE}} % van de metingen telde niet mee (grens 5 %)'
+      custom_description: |
+        Hieronder per reden hoeveel metingen in het laatste kwartier niet meetelden. "Kwam binnen vóór de aanmelding" in de eerste seconden is normaal; "meer stappen dan een mens kan zetten" of "klok van de telefoon liep voor" wijst op één telefoon: kijk welke op de pagina Loopt alles goed? van het dashboard Stappenwedstrijd.
+
+        {{QUERY_RESULT_TABLE}}
+
+        Deze mail kijkt tot 15 minuten terug. Is de sessie al voorbij, dan hoef je niets te doen.
+      # Een aandeel, geen aantal: de race met de aanmelding groeit mee met het aantal telefoons. Pas vanaf 20 metingen
+      # en 5 niet meegetelde in het kwartier (anders 0). De redenen in gewone taal komen uit de view metingen, die elke
+      # meting één keer telt (Zerobus levert minstens één keer).
+      query_text: |
+        WITH m AS (
+          SELECT uitkomst, reden
+          FROM ${var.catalog}.${resources.schemas.stappen_schema.name}.metingen
+          WHERE ontvangen > current_timestamp() - INTERVAL 15 MINUTES
+        ),
+        t AS (
+          SELECT count(*) AS metingen, count_if(uitkomst = 'niet meegeteld') AS niet FROM m
+        )
+        SELECT CASE WHEN t.metingen < 20 OR t.niet < 5 THEN 0 ELSE round(100.0 * t.niet / t.metingen, 1) END
+                 AS `niet meegeteld (%)`,
+               coalesce(m.reden, 'alles telde mee') AS reden,
+               count(m.reden)                      AS aantal,
+               t.metingen                          AS `metingen (kwartier)`
+        FROM t LEFT JOIN m ON m.uitkomst = 'niet meegeteld'
+        GROUP BY m.reden, t.metingen, t.niet
+        ORDER BY aantal DESC
+      evaluation:
+        comparison_operator: GREATER_THAN
+        source:
+          name: niet meegeteld (%)
+          display: niet meegeteld (%)
+          aggregation: MAX
+        threshold:
+          value:
+            double_value: 5
+        empty_result_state: OK
+      schedule:
+        quartz_cron_schedule: '0 0 4 * * ?'
+        timezone_id: Europe/Amsterdam
+        pause_status: PAUSED

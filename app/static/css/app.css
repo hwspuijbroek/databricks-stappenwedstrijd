@@ -1,0 +1,467 @@
+/* Stappenwedstrijd: dark teal with a cyan progress ring, cards and a friends list. */
+:root {
+  --bg-1: #08171c;
+  --bg-2: #0f2a33;
+  --card: rgba(255, 255, 255, 0.05);
+  --card-strong: rgba(255, 255, 255, 0.08);
+  --line: rgba(255, 255, 255, 0.09);
+  --field-line: rgba(255, 255, 255, 0.28);
+  --text: #f1f7f9;
+  --muted: #8ea7ae;
+  --accent: #46c2ee;
+  --accent-2: #8be3ff;
+  --accent-soft: rgba(70, 194, 238, 0.16);
+  --gold: #ffc857;
+  --silver: #d3dde2;
+  --bronze: #e2a272;
+  --flame: #ff8a3d;
+  --ok: #5ee08a;
+  --danger: #ff7a7a;
+  --radius: 22px;
+  --font: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; overscroll-behavior: none; }
+body {
+  background: radial-gradient(120% 80% at 50% 0%, var(--bg-2) 0%, var(--bg-1) 70%) fixed, var(--bg-1);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+button, input, select { font: inherit; color: inherit; }
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+.num { font-variant-numeric: tabular-nums; }
+.btn:focus-visible, select:focus-visible, .linkish:focus-visible, .chip:focus-visible,
+.code-form input:focus-visible, .genie-form input:focus-visible, .session button:focus-visible,
+.genie-sql summary:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+
+/* --- cards and tiles --------------------------------------------------- */
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+.card h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tile {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 10px 6px;
+  text-align: center;
+}
+.tile .i { color: var(--accent-2); height: 18px; }
+.tile .v { font-size: 22px; font-weight: 700; margin-top: 2px; }
+.tile .l { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 999px;
+  background: var(--card-strong); border: 1px solid var(--line);
+  font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: 0 0 auto; }
+.dot.live { background: var(--ok); box-shadow: 0 0 0 4px rgba(94, 224, 138, 0.18); }
+.dot.wait { background: var(--gold); }
+
+.btn {
+  appearance: none; border: 0; cursor: pointer;
+  min-height: 48px; padding: 14px 18px; border-radius: 16px;
+  background: linear-gradient(180deg, var(--accent-2), var(--accent));
+  color: #04202a; font-weight: 700; font-size: 17px;
+  box-shadow: 0 8px 24px rgba(70, 194, 238, 0.25);
+}
+.btn:disabled { background: var(--card-strong); color: var(--muted); box-shadow: none; cursor: default; }
+.btn.ghost { background: var(--card-strong); color: var(--text); box-shadow: none; border: 1px solid var(--line); }
+.btn.wide { width: 100%; }
+.btn.big { min-height: 64px; font-size: 22px; }
+
+.alert {
+  padding: 12px 14px; border-radius: 14px;
+  background: rgba(255, 122, 122, 0.14); border: 1px solid rgba(255, 122, 122, 0.4);
+  color: #ffd6d6; font-size: 15px;
+}
+.alert.ok { background: rgba(120, 220, 160, 0.14); border-color: rgba(120, 220, 160, 0.4); color: #d6ffe6; }
+/* A warning, not an error: something to know, nothing is broken. */
+.alert.warn { background: rgba(255, 200, 87, 0.14); border-color: rgba(255, 200, 87, 0.45); color: #ffe6b3; }
+.btn.secondary { background: var(--card-strong); color: var(--text); box-shadow: none; }
+.opname-page .phone { gap: 14px; }
+.opname-page .intro { margin-bottom: 16px; }
+.alert.sticky { position: sticky; top: 8px; z-index: 5; backdrop-filter: blur(6px); }
+
+/* --- ring -------------------------------------------------------------- */
+.ring-wrap { position: relative; width: 240px; height: 240px; margin: 0 auto; transition: width 0.4s ease, height 0.4s ease; }
+.ring-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring-track { fill: none; stroke: rgba(255, 255, 255, 0.12); stroke-width: 16; }
+.ring-fill {
+  fill: none; stroke: url(#ringGradient); stroke-width: 16; stroke-linecap: round;
+  transition: stroke-dashoffset 0.6s ease, stroke 0.3s ease;
+}
+.ring-center {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+}
+.ring-center .label { font-size: 16px; color: var(--accent-2); font-weight: 650; min-height: 20px; }
+.ring-center .big { font-size: 64px; font-weight: 800; line-height: 1.05; letter-spacing: -1px; }
+/* Five characters or more ("1.234") no longer fit the ring at full size. */
+.ring-center .big.long { font-size: 46px; letter-spacing: -0.5px; }
+/* The text under the number sits low in the circle, where the ring is narrow: keep it short, and wrap inside. */
+.ring-center .sub { font-size: 18px; color: var(--text); max-width: 58%; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
+.ring-state { margin-top: 10px; min-height: 24px; font-size: 18px; font-weight: 650; color: var(--text); text-align: center; }
+.ring-wrap.countdown .big { color: var(--gold); }
+.ring-wrap.go .big { color: var(--ok); font-size: 46px !important; letter-spacing: 0; }
+.ring-wrap.final .big { color: var(--flame); animation: tick 1s ease-in-out infinite; }
+.ring-wrap.final .ring-fill { stroke: var(--flame); }
+.ring-wrap.sensor-ok .ring-track { stroke: rgba(94, 224, 138, 0.35); }
+@keyframes tick { 50% { transform: scale(1.06); } }
+@keyframes pop { from { transform: scale(1.4); opacity: 0; } }
+@keyframes slidein { from { transform: translateY(-8px); opacity: 0; } }
+.pop { animation: pop 0.35s ease-out; }
+
+/* --- leaderboard list (friends style) ----------------------------------- */
+.list { list-style: none; margin: 0; padding: 0; }
+.list li {
+  display: grid; grid-template-columns: 26px 40px 1fr auto; align-items: center; gap: 10px;
+  padding: 9px 4px; border-bottom: 1px solid var(--line);
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.4s ease;
+  border-radius: 14px;
+}
+.list li:last-child { border-bottom: 0; }
+.list li.me { background: var(--accent-soft); border-bottom-color: transparent; padding-left: 8px; padding-right: 8px; }
+.list li.up { background: rgba(94, 224, 138, 0.16); }
+.list li.empty, .list li.more, .list li.gap { display: block; color: var(--muted); font-size: 14px; padding: 10px 4px; border-bottom: 0; }
+.list li.gap { text-align: center; padding: 2px; letter-spacing: 4px; }
+.list li.more { text-align: center; }
+.rank { font-weight: 700; color: var(--muted); text-align: center; }
+.r1 > .rank { color: var(--gold); }
+.r2 > .rank { color: var(--silver); }
+.r3 > .rank { color: var(--bronze); }
+.list li.nil > .rank { color: var(--muted); } /* medals only for a place earned with steps */
+.avatar {
+  width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 800; color: #06222b; font-size: 17px;
+}
+.who { min-width: 0; }
+.who .n { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who .u { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps { font-weight: 750; text-align: right; }
+.steps b { font-weight: 750; }
+.steps small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 500; }
+.bar { height: 4px; border-radius: 4px; background: rgba(255,255,255,0.07); margin-top: 6px; overflow: hidden; }
+.bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); width: 0; transition: width 0.6s ease; }
+
+/* --- bars (tempo) ------------------------------------------------------ */
+.bars { width: 100%; height: 90px; display: block; }
+.bars rect { fill: var(--accent); }
+.bars rect.live { fill: var(--accent); opacity: 0.5; }
+.bars rect.nil { fill: var(--line); }
+
+/* --- phone page -------------------------------------------------------- */
+.phone {
+  max-width: 440px; margin: 0 auto; display: grid; gap: 12px;
+  padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+           max(32px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
+.topbar .me { display: flex; align-items: center; gap: 10px; min-width: 0; background: none; border: 0; padding: 0; text-align: left; cursor: default; }
+.topbar .me.switchable { cursor: pointer; }
+.topbar .me .avatar { width: 36px; height: 36px; font-size: 15px; flex: 0 0 auto; }
+.topbar .me .n { display: block; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar .me .u { display: block; font-size: 12.5px; color: var(--muted); }
+.topbar .me .switch { color: var(--accent-2); }
+.hero { padding: 22px 16px 18px; text-align: center; }
+.hero .msg { margin-top: 12px; font-size: 17px; min-height: 24px; }
+.mine { margin-top: 12px; padding: 12px 14px; border-radius: 14px; text-align: left;
+  background: rgba(139, 227, 255, 0.10); border: 1px solid rgba(139, 227, 255, 0.35); }
+.mine-kop { font-size: 20px; font-weight: 700; line-height: 1.25; }
+.mine-regel { margin-top: 4px; font-size: 15px; color: var(--muted); }
+.mine.record { background: rgba(255, 205, 90, 0.12); border-color: rgba(255, 205, 90, 0.45); }
+.stand .controls .toggle { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 13px; color: var(--muted); }
+.hero .note { margin: 8px 0 0; font-size: 15px; color: var(--muted); }
+.form { display: grid; gap: 14px; }
+.form label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+.form input[type=text], .form input[type=number], .form input[type=password], .form select {
+  width: 100%; padding: 14px; border-radius: 14px; min-height: 52px;
+  background: rgba(0, 0, 0, 0.25); border: 1px solid var(--field-line); color: var(--text); font-size: 18px;
+}
+.form input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.intro { font-size: 15px; line-height: 1.45; margin: 0; }
+.join-hint { margin: -4px 0 0; font-size: 14px; line-height: 1.4; color: var(--muted); text-align: center; }
+.consent {
+  display: grid !important; grid-template-columns: 28px 1fr; gap: 10px; align-items: center;
+  min-height: 48px; padding: 10px 0; font-size: 16px !important; color: var(--text) !important;
+}
+.consent input { width: 26px; height: 26px; margin: 0; accent-color: var(--accent); }
+details.more-info { font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+details.more-info summary { cursor: pointer; color: var(--accent-2); min-height: 32px; }
+.resume { text-align: center; display: grid; gap: 12px; }
+.resume .who-big { font-size: 22px; font-weight: 700; }
+
+/* phone states: data-state on <body> */
+.phone-page[data-state="running"], .phone-page[data-state="countdown"] { overflow: hidden; touch-action: none; }
+.phone-page[data-state="running"] .ring-wrap,
+.phone-page[data-state="countdown"] .ring-wrap { width: min(78vw, 46dvh, 380px); height: min(78vw, 46dvh, 380px); }
+.phone-page[data-state="running"] .ring-center .big,
+.phone-page[data-state="countdown"] .ring-center .big { font-size: clamp(84px, 26vw, 120px); }
+.phone-page[data-state="running"] .ring-center .big.long { font-size: clamp(60px, 18vw, 84px); }
+/* While running the ring shows the seconds: the one tile shows the place. */
+.phone-page[data-state="running"] .tiles { grid-template-columns: 1fr; }
+.phone-page[data-state="running"] .tile .v { font-size: 34px; }
+.phone-page[data-state="running"] .tile.t-players,
+.phone-page[data-state="running"] .tile.t-time { display: none; }
+
+/* --- leaderboard screen (laptop or TV) --------------------------------- */
+/* Audience text (read from 3 to 5 m) is at least 19.5px here: 24px on a 1080p TV (zoom 1.25). */
+.stand { --zoom: 1; --aud: 19.5px; max-width: 1440px; margin: 0 auto; padding: 16px 24px; }
+.stand header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; min-height: 40px; }
+.stand header h1 { margin: 0; font-size: 30px; letter-spacing: -0.3px; white-space: nowrap; }
+.stand header h1 span { color: var(--accent-2); }
+.stand .head-mid { flex: 1; min-width: 0; display: flex; gap: 14px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+.stand header .pill { font-size: var(--aud); padding: 7px 14px; }
+.stand .conn {
+  padding: 6px 12px; border-radius: 999px; font-size: 15px;
+  background: rgba(255, 122, 122, 0.14); border: 1px solid rgba(255, 122, 122, 0.4); color: #ffd6d6;
+}
+.stand .grid { display: grid; grid-template-columns: 340px minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.stand .left, .stand .mid, .stand .side { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.stand .card h2 { font-size: var(--aud); margin-bottom: 10px; }
+
+/* left column: the ring (the clock while running), the organizer's controls, the platform card */
+.stand .ring-card { text-align: center; }
+.stand .ring-wrap { width: 200px; height: 200px; }
+.stand .ring-center .label, .stand .ring-center .sub { font-size: var(--aud); }
+.stand .ring-state { font-size: var(--aud); margin-top: 6px; min-height: 0; }
+.stand .ring-center .big { font-size: 64px; }
+.stand .ring-center .big.long { font-size: 46px; }
+.stand-page[data-state="running"] .ring-wrap, .stand-page[data-state="countdown"] .ring-wrap { width: 260px; height: 260px; }
+.stand-page[data-state="running"] .ring-center .big, .stand-page[data-state="countdown"] .ring-center .big { font-size: 84px; }
+.stand-page[data-state="running"] .ring-center .big.long { font-size: 58px; }
+.stand .ring-card .tiles { margin-top: 12px; }
+.stand .tile .v { font-size: 26px; }
+.stand .tile .l { font-size: var(--aud); }
+/* Outside a round the tiles repeat the ring and the lists: room for the controls. */
+.stand-page:not([data-state="running"]):not([data-state="countdown"]) .ring-card .tiles { display: none; }
+.stand .controls { display: grid; gap: 8px; margin-top: 12px; }
+.stand .controls .row { display: flex; gap: 8px; }
+.stand .controls select {
+  flex: 0 0 auto; padding: 12px; border-radius: 14px; min-height: 48px;
+  background: var(--card-strong); border: 1px solid var(--line);
+}
+.stand .controls .alert { font-size: 16px; text-align: left; }
+.stand .controls .hint { font-size: 12.5px; color: var(--muted); text-align: center; }
+/* While the code field or a message shows, the operator's small print gives way: the column stays one screen. */
+.stand .controls:has(.code-form:not(.hidden)) .hint, .stand .controls:has(.code-form:not(.hidden)) .session,
+.stand .controls:has(#error:not(.hidden)) .hint { display: none; }
+
+/* The platform under the game, in the order a step travels. */
+.live-strip { display: grid; gap: 8px; }
+.live-strip h2 { margin: 0 !important; }
+.flow { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.flow li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 5px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line);
+}
+.flow .l { font-size: var(--aud); line-height: 1.15; color: var(--muted); }
+.flow .v { font-size: 28px; font-weight: 750; color: var(--accent-2); white-space: nowrap; }
+
+/* middle: the QR code before the start, the leaderboard, Genie */
+.qr { display: grid; gap: 8px; justify-items: center; text-align: center; }
+.qr img { width: 180px; height: 180px; border-radius: 14px; background: #fff; padding: 6px; }
+.qr .call { font-size: 15px; color: var(--muted); }
+.qr.hero-qr img { width: 280px; height: 280px; }
+.qr.hero-qr .call { font-size: 30px; color: var(--text); font-weight: 700; }
+.qr.hero-qr .sub { font-size: var(--aud); color: var(--muted); margin-top: 4px; }
+/* While walkers join: the QR code stays large, beside its call, so the leaderboard fits under it. */
+.stand-page[data-state="open"] .hero-qr { grid-template-columns: auto 1fr; justify-items: start; align-items: center; text-align: left; column-gap: 28px; }
+.stand-page[data-state="open"] .hero-qr img { width: 260px; height: 260px; }
+.stand-page[data-state="open"] .hero-qr .call { font-size: 36px; }
+
+/* The board head: the title with the delay label, or the winner after the finish. */
+.board-head { min-height: 40px; display: flex; align-items: center; margin-bottom: 6px; }
+.board-head h2 { margin: 0 !important; flex-wrap: wrap; column-gap: 16px; }
+.lag { display: inline-flex; align-items: center; gap: 10px; font-size: var(--aud); font-weight: 600; color: var(--text); }
+.lag .dot { width: 10px; height: 10px; background: var(--ok); box-shadow: 0 0 0 4px rgba(94, 224, 138, 0.18); }
+.lag[data-kind="wait"] .dot { background: var(--muted); box-shadow: none; }
+.lag[data-kind="slow"] { color: #ffe6b3; }
+.lag[data-kind="slow"] .dot { background: var(--gold); box-shadow: 0 0 0 4px rgba(255, 200, 87, 0.18); }
+.winner {
+  flex: 1; min-width: 0; padding: 10px 18px; border-radius: 18px;
+  background: linear-gradient(90deg, rgba(255, 200, 87, 0.2), rgba(70, 194, 238, 0.12));
+  border: 1px solid rgba(255, 200, 87, 0.4);
+  display: flex; align-items: center; gap: 16px;
+}
+.winner[data-kind="wait"] { background: var(--accent-soft); border-color: rgba(70, 194, 238, 0.35); }
+.winner .t { font-size: 48px; line-height: 1; }
+.winner .wt { display: grid; gap: 2px; min-width: 0; justify-items: start; }
+.winner .line { font-size: 30px; font-weight: 650; line-height: 1.1; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.winner .line b { font-size: 40px; color: var(--gold); font-weight: 800; }
+.winner .detail { font-size: 22px; }
+.badge {
+  display: inline-flex; align-items: center; gap: 8px; margin-top: 2px;
+  padding: 4px 14px; border-radius: 999px; font-size: var(--aud, 18px); font-weight: 650;
+  background: var(--card-strong); border: 1px solid var(--line); color: var(--text);
+}
+.badge.ok { background: rgba(94, 224, 138, 0.16); border-color: rgba(94, 224, 138, 0.45); color: #c8f7d8; }
+.badge.warn { background: rgba(255, 200, 87, 0.16); border-color: rgba(255, 200, 87, 0.45); color: #ffe6b3; }
+.badge.wait { background: rgba(70, 194, 238, 0.14); border-color: rgba(70, 194, 238, 0.4); color: var(--accent-2); }
+
+/* Leaderboard rows: fixed heights, so stand.js knows how many fit (ROW_BIG, ROW_SMALL, ROW_MORE). */
+.stand #players li { grid-template-columns: 40px 56px minmax(0, 1fr) auto; height: 78px; padding: 0 6px; }
+.stand #players .avatar { width: 56px; height: 56px; font-size: 22px; }
+.stand #players .n { font-size: 24px; line-height: 1.2; }
+.stand #players .u { font-size: var(--aud); line-height: 1.2; }
+.stand #players .rank { font-size: 20px; }
+.stand .list .steps b { font-size: 30px; line-height: 1.1; }
+.stand .list .steps small { font-size: var(--aud); line-height: 1.1; }
+.stand #players li.r1.done { background: rgba(255, 200, 87, 0.14); animation: pop 0.5s ease-out; }
+.stand #players.many li { height: 54px; grid-template-columns: 34px 40px minmax(0, 1fr) auto; padding: 0 4px; }
+.stand #players.many .avatar { width: 40px; height: 40px; font-size: 17px; }
+.stand #players.many .n { font-size: 20px; line-height: 1.15; }
+.stand #players.many .u { line-height: 1.15; }
+.stand #players.many .bar { margin-top: 2px; }
+.stand #players.many .steps b { font-size: 24px; }
+.stand #players.two { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
+.stand #players.two li.more { grid-column: 1 / -1; }
+.stand .list li.more, .stand #players li.more, .stand #players.many li.more { height: 44px; padding: 10px 4px; font-size: var(--aud); line-height: 24px; }
+.stand .list li.empty { font-size: var(--aud); }
+.stand #smallQr .call { font-size: var(--aud); color: var(--text); }
+
+/* right: the units (a narrow list), the updates while running, the QR code after the finish */
+.stand #units li { grid-template-columns: 26px 40px minmax(0, 1fr) auto; gap: 8px; height: 58px; padding: 0 2px; }
+.stand #units .avatar { width: 40px; height: 40px; font-size: 17px; }
+.stand #units .n { font-size: 20px; line-height: 1.15; }
+.stand #units .u { font-size: var(--aud); line-height: 1.15; }
+.stand #units .rank { font-size: var(--aud); }
+.stand #units .steps b { font-size: 24px; }
+.stand #units .bar { margin-top: 3px; }
+.ticker { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--aud, 15px); }
+.ticker li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ticker li b { flex: 0 1 auto; min-width: 0; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ticker .tag {
+  flex: 0 0 auto; font-size: 13px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+  color: var(--muted); background: var(--card-strong); border: 1px solid var(--line);
+}
+.ticker .d { margin-left: auto; color: var(--ok); white-space: nowrap; }
+.ticker .ms { color: var(--muted); white-space: nowrap; }
+.ticker li.new { animation: slidein 0.35s ease-out; }
+.stand-page:not([data-state="running"]) .ticker-card { display: none; }
+
+/* the header: the platform under the game, for the organizer */
+.platform {
+  display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; align-items: center;
+  font-size: 13px; color: var(--muted);
+}
+.platform .ok { color: var(--ok); }
+.platform .down { color: var(--danger); }
+.platform a { color: var(--accent-2); text-decoration: none; }
+
+/* the session line (organizer): a stop asks first */
+.session { font-size: 12.5px; color: var(--muted); text-align: center; display: flex; gap: 4px 8px; justify-content: center; align-items: center; flex-wrap: wrap; }
+.session .on { color: var(--ok); }
+.session .ask { color: var(--text); font-weight: 600; }
+.session button { background: none; border: 0; color: var(--accent-2); cursor: pointer; font-size: 12.5px; padding: 4px; border-radius: 6px; }
+.session button.yes { color: #ffd6d6; background: rgba(255, 122, 122, 0.16); border: 1px solid rgba(255, 122, 122, 0.45); padding: 3px 10px; font-weight: 650; }
+
+.overlay {
+  position: fixed; inset: 0; z-index: 20;
+  display: grid; place-items: center;
+  background: rgba(8, 23, 28, 0.85);
+  font-size: 40vh; font-weight: 800; color: var(--gold); line-height: 1;
+}
+.overlay.go { color: var(--ok); font-size: 22vh; }
+
+/* Genie: the question on one line with the title, the answer with its SQL (no black box) */
+.genie { display: flex; flex-direction: column; gap: 10px; }
+.genie-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.genie-head h2 { margin: 0 !important; white-space: nowrap; }
+.genie h2 .i { color: var(--accent-2); height: 18px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  appearance: none; cursor: pointer; border-radius: 999px; padding: 7px 13px; font-size: 16px;
+  background: var(--accent-soft); color: var(--text); border: 1px solid rgba(70, 194, 238, 0.35);
+}
+.chip:hover { background: rgba(70, 194, 238, 0.26); }
+.genie-form { display: flex; gap: 8px; flex: 1; min-width: 260px; }
+.code-form { display: grid; gap: 6px; }
+.code-form .code-label { font-size: 15px; color: var(--muted); text-align: left; }
+.code-form .code-label.bad { color: #ffd6d6; font-weight: 600; }
+.code-form .row { display: flex; gap: 8px; }
+.code-form input {
+  flex: 1; min-width: 0; padding: 12px 14px; border-radius: 14px; min-height: 48px;
+  background: rgba(0, 0, 0, 0.25); border: 1px solid var(--field-line); color: var(--text); font-size: 16px;
+}
+.genie-form input {
+  flex: 1; min-width: 0; padding: 12px 14px; border-radius: 14px; min-height: 48px;
+  background: rgba(0, 0, 0, 0.25); border: 1px solid var(--field-line); color: var(--text); font-size: 17px;
+}
+.genie-status { font-size: 16px; }
+.genie-status:empty { display: none; }
+.genie-answer { display: grid; gap: 10px; align-content: start; }
+.genie-text { font-size: var(--aud, 18px); line-height: 1.45; white-space: pre-line; }
+/* Under the round report: AI text checked against the facts, or the fixed fact sentences. */
+.genie-label { font-size: 14px; margin-top: -4px; }
+.genie-label:empty { display: none; }
+.genie-table-wrap { overflow-x: auto; }
+.genie-table { border-collapse: collapse; font-size: var(--aud, 18px); min-width: 50%; }
+.genie-table th, .genie-table td { text-align: left; padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+.genie-table th { color: var(--muted); font-weight: 600; background: var(--bg-2); position: sticky; top: 0; }
+.genie-sql summary { cursor: pointer; color: var(--accent-2); font-size: 15px; }
+.genie-sql pre {
+  white-space: pre-wrap; word-break: break-word; margin: 8px 0 0; padding: 12px; border-radius: 12px;
+  background: rgba(0, 0, 0, 0.3); font-size: 15px; color: var(--accent-2);
+}
+.stand-page[data-state="running"] .genie, .stand-page[data-state="countdown"] .genie,
+.stand-page[data-state="running"] .qr, .stand-page[data-state="countdown"] .qr,
+.stand-page[data-state="running"] .controls, .stand-page[data-state="countdown"] .controls { display: none; }
+
+/* One screen (laptop or TV): the page is exactly as high as the window; the columns share it.
+   The leaderboard takes the rows that fit (stand.js), Genie's answer scrolls, nothing else moves. */
+@media (min-width: 1280px) and (min-height: 640px) {
+  .stand { height: calc(100vh / var(--zoom)); display: flex; flex-direction: column; }
+  .stand .grid { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .stand .left, .stand .mid, .stand .side { display: flex; flex-direction: column; min-height: 0; }
+  .stand .left > *, .stand .mid > *, .stand .side > * { flex: 0 0 auto; }
+  .stand .genie { flex: 0 1 auto; min-height: 0; overflow: hidden; }
+  .stand .genie > * { flex: 0 0 auto; }
+  .stand .genie-answer { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+  .stand .genie-answer > * { flex: 0 0 auto; } /* the sentence and the SQL keep their height */
+  /* The rows scroll inside the table: the sentence above and the column heads (sticky) stay in view. On a low
+     window the whole answer still scrolls. */
+  .stand .genie-table-wrap { flex: 0 1 auto; overflow: auto; }
+  .stand .genie-table-wrap:has(tbody) { min-height: 120px; }
+  .stand .genie-sql pre { max-height: 7.5em; overflow: auto; }
+  .stand .units-card { flex: 0 1 auto; min-height: 0; overflow: hidden; }
+}
+/* A TV: everything larger, with the same layout (1920x1080 gives a 1536x864 page). */
+@media (min-width: 1600px) and (min-height: 1000px) { .stand { --zoom: 1.25; zoom: var(--zoom); } }
+@media (min-width: 2400px) and (min-height: 1400px) { .stand { --zoom: 1.65; } }
+@media (min-width: 3600px) and (min-height: 2000px) { .stand { --zoom: 2.5; } }
+@media (max-width: 1279px) {
+  .stand .grid { grid-template-columns: 300px minmax(0, 1fr); }
+  .stand .side { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; align-items: start; }
+}
+@media (max-width: 860px) {
+  .stand .grid, .stand .side { grid-template-columns: 1fr; }
+  .stand-page[data-state="open"] .hero-qr { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+}
+@media (max-width: 380px) {
+  .ring-wrap { width: 210px; height: 210px; }
+  .ring-center .big { font-size: 54px; }
+  .ring-center .big.long { font-size: 40px; }
+  .tile .v { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
+}

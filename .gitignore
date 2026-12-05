@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.databricks/
+.env
+.DS_Store
+.organizer-code

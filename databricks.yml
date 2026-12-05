@@ -1,0 +1,47 @@
+# Stappenwedstrijd: telefoons als stappentellers, Zerobus naar Delta, een pipeline maakt de stand (goud).
+# Uitrollen: tools/deploy.sh (bundle deploy, organisatorcode, bundle run stappen_opzet, app starten); zie README.md.
+bundle:
+  name: stappenwedstrijd
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Catalogus voor het schema met de Delta-tabel
+    default: workspace
+  schema:
+    description: Schema voor brons, de pipeline (silver, gold) en de semantische laag
+    default: stappenwedstrijd
+  app_name:
+    description: 'Naam van de app: kleine letters, cijfers en streepjes'
+    default: stappenwedstrijd
+  # Per werkruimte, niet in git: .databricks/bundle/<target>/variable-overrides.json (zie docs/VEREISTEN.md).
+  zerobus_region:
+    description: AWS-regio van de werkruimte; samen met de werkruimte-ID vormt die het Zerobus-eindpunt
+  lakebase_project:
+    description: Lakebase-project (Free Edition heeft er één per account)
+  lakebase_branch:
+    description: Tak in dat project
+    default: production
+  lakebase_owner_role:
+    description: Postgres-rol (in die tak) die eigenaar wordt van de database stappen
+  secret_scope:
+    description: 'Secret scope met de organisatorcode (sleutel organizer-code); tools/deploy.sh maakt hem (buiten de bundle) en zet de code uit .organizer-code'
+    default: stappenwedstrijd
+  warehouse_id:
+    description: 'SQL-warehouse voor de opzet, het dashboard, Genie en de stand; een andere naam: zet warehouse_id in variable-overrides.json'
+    lookup:
+      warehouse: Serverless Starter Warehouse
+
+targets:
+  # Eigen Free Edition-werkruimte. Geen 'mode: development': die zet een voorvoegsel voor de app-naam.
+  fe:
+    default: true
+    workspace:
+      profile: free-edition
+    # Tags op jobs en pipeline, zodat system.billing.usage de kosten aan deze demo toewijst (custom_tags).
+    presets:
+      tags:
+        project: stappenwedstrijd
+    # zerobus_region, lakebase_project en lakebase_owner_role komen uit .databricks/bundle/fe/variable-overrides.json

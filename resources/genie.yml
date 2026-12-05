@@ -1,0 +1,442 @@
+# Genie Agent (voorheen Genie Space) voor de wedstrijd: de metric view wedstrijdcijfers en de functies, vragen in
+# gewone taal zoals "welke unit heeft gewonnen?". De metingen (metingcijfers) staan alleen op het dashboard.
+# De ruimte staat hier als YAML (serialized_space), zodat de bundle catalog en schema invult (${var.catalog},
+# ${var.schema}): de variabelen gelden ook voor Genie. Voorbeelden, filters, instructies en benchmarks staan erin.
+resources:
+  genie_spaces:
+    stappen_genie:
+      title: Stappenwedstrijd
+      description: Vragen over de stappenwedstrijd - rondes, lopers, units, telefoons en bots. Data via Zerobus Ingest naar Delta.
+      warehouse_id: ${var.warehouse_id}
+      parent_path: ${workspace.file_path}/genie
+      serialized_space:
+        version: 2
+        config:
+          sample_questions:
+          - id: 2982ca6d1b195b558e823333071c7a32
+            question:
+            - Welke unit liep vandaag het snelst?
+          - id: 514f9b7661355c7687e7b70f46ba9c0d
+            question:
+            - Wie won de laatste ronde?
+          - id: 60c5bb8845505501b2d8ca23acdc43aa
+            question:
+            - Wie liep sneller dan de vorige speeldag?
+          - id: 78dcb9a9eb3d59e1a86c0a645100e0e4
+            question:
+            - Wie was gisteren de beste loper?
+          - id: 99e347afed1f586ebebd56c1c9ea8214
+            question:
+            - Hoeveel rondes zijn er vandaag gelopen?
+          - id: d04645e9bfb8541e9e96bc5847c3eff6
+            question:
+            - Hoe laat was de laatste ronde?
+          - id: f9d6f0c765d65449bc337654d015891f
+            question:
+            - Wat is het record per rondeduur?
+        data_sources:
+          metric_views:
+          - identifier: ${var.catalog}.${var.schema}.wedstrijdcijfers
+            column_configs:
+            - column_name: Dagdeel
+              enable_entity_matching: true
+              enable_format_assistance: true
+              description:
+              - Ochtend, middag, avond of nacht (Nederlandse tijd).
+            - column_name: Duur
+              enable_entity_matching: true
+              enable_format_assistance: true
+              description:
+              - 'Duur van de ronde in gewone taal (1 minuut, 2 minuten). Records en de vorige ronde gelden per duur: zet Duur erbij
+                als je stappen of records vergelijkt.'
+            - column_name: Loper
+              enable_entity_matching: true
+              enable_format_assistance: true
+              description:
+              - 'Bijnaam van de loper (de laatst gebruikte: één naam per loper, net als de maat Lopers). Namen op -bot zijn computerlopers.'
+            - column_name: Soort_loper
+              enable_entity_matching: true
+              enable_format_assistance: true
+              description:
+              - Telefoon is een echte loper, Bot een computerloper via dezelfde weg. Bots tellen mee in de stand, tenzij je naar echte
+                lopers vraagt. Voorbeeldhistorie is een soort ronde (Soort ronde = voorbeeld).
+            - column_name: Soort_ronde
+              enable_entity_matching: true
+              enable_format_assistance: true
+              description:
+              - 'live (telefoons of bots, via Zerobus) of voorbeeld (de voorbeeldhistorie, om vragen over eerdere dagen te kunnen
+                tonen). Zonder voorbeeldhistorie: Soort ronde = live.'
+            - column_name: Unit
+              enable_entity_matching: true
+              enable_format_assistance: true
+              description:
+              - Unit of team van de loper; zonder unit als die niet is ingevuld.
+        instructions:
+          example_question_sqls:
+          - id: 0d059382038e5b629d2258601609a80f
+            question:
+            - Welke unit heeft de laatste ronde gewonnen?
+            sql:
+            - SELECT wedstrijdcijfers.Ronde, wedstrijdcijfers.Starttijd, wedstrijdcijfers.Unit, MEASURE(wedstrijdcijfers.Stappen)
+              AS stappen, MEASURE(wedstrijdcijfers.Lopers) AS lopers FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Telt_als_unit
+              AND wedstrijdcijfers.Soort_ronde = 'live' AND NOT wedstrijdcijfers.Ronde_loopt_nog GROUP BY ALL ORDER BY wedstrijdcijfers.Starttijd
+              DESC, stappen DESC, wedstrijdcijfers.Unit LIMIT 1
+          - id: 2dbea038c5b6555e9a65624884d84652
+            question:
+            - Wie liep sneller dan de vorige speeldag?
+            sql:
+            - SELECT * FROM ${var.catalog}.${var.schema}.vooruitgang()
+          - id: 2fd00bcc8ba15dd8b76be1fcdf990827
+            question:
+            - 'Vat ronde 7 samen in twee of drie zinnen voor het publiek: wie won, welke unit, en wat viel op tegenover eerdere rondes.'
+            sql:
+            - SELECT * FROM ${var.catalog}.${var.schema}.ronde_verslag('7')
+          - id: 4930767c50ce5b728c9baded1babba8d
+            question:
+            - Wie was gisteren de beste loper?
+            sql:
+            - SELECT wedstrijdcijfers.Loper, wedstrijdcijfers.Soort_loper, MEASURE(wedstrijdcijfers.Stappen) AS stappen, MEASURE(wedstrijdcijfers.Rondes)
+              AS rondes, MEASURE(wedstrijdcijfers.Beste_ronde) AS beste_ronde FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE
+              wedstrijdcijfers.Datum = date_sub(to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')), 1) GROUP BY
+              ALL ORDER BY stappen DESC, beste_ronde DESC LIMIT 5
+          - id: 51ac1695193b5e3f9c5124c1cf345dec
+            question:
+            - Welke unit deed het naar verhouding beter dan de vorige speeldag?
+            sql:
+            - SELECT * FROM ${var.catalog}.${var.schema}.unit_vergelijking()
+          - id: 6d2d989f8bdc57ceb5d30b0179226756
+            question:
+            - Wie was gisteren de beste echte loper?
+            sql:
+            - SELECT wedstrijdcijfers.Loper, wedstrijdcijfers.Soort_loper, MEASURE(wedstrijdcijfers.Stappen) AS stappen, MEASURE(wedstrijdcijfers.Rondes)
+              AS rondes, MEASURE(wedstrijdcijfers.Beste_ronde) AS beste_ronde FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE
+              wedstrijdcijfers.Datum = date_sub(to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')), 1) AND wedstrijdcijfers.Soort_loper
+              = 'Telefoon' GROUP BY ALL ORDER BY stappen DESC, beste_ronde DESC LIMIT 5
+          - id: 6e651e231ae8537e93160ad698155feb
+            question:
+            - Hoe groeide de hoogste ronde per dag bij rondes van 1 minuut?
+            sql:
+            - SELECT wedstrijdcijfers.Datum, MEASURE(wedstrijdcijfers.Beste_ronde) AS beste_ronde_die_dag, MEASURE(wedstrijdcijfers.Hoogste_ronde_tot_nu_toe)
+              AS hoogste_tot_nu_toe FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Duur = '1 minuut' GROUP
+              BY ALL ORDER BY wedstrijdcijfers.Datum
+          - id: 74abde021f635142b2c6797519f30ca1
+            question:
+            - Hoe laat was de laatste ronde?
+            sql:
+            - SELECT wedstrijdcijfers.Ronde, wedstrijdcijfers.Starttijd, wedstrijdcijfers.Duur, MEASURE(wedstrijdcijfers.Lopers) AS
+              lopers FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Soort_ronde = 'live' GROUP BY ALL ORDER
+              BY wedstrijdcijfers.Starttijd DESC LIMIT 1
+          - id: 79700f8df32f530f9145fc59f781f325
+            question:
+            - Hoe ontwikkelt het tempo zich per dag?
+            sql:
+            - SELECT wedstrijdcijfers.Datum, wedstrijdcijfers.Soort_loper, MEASURE(wedstrijdcijfers.Tempo) AS stappen_per_minuut,
+              MEASURE(wedstrijdcijfers.Lopers) AS lopers FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Datum
+              >= date_sub(to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')), 30) GROUP BY ALL ORDER BY wedstrijdcijfers.Datum
+          - id: 833b73df38d45bb093149f3cc0f86755
+            question:
+            - Wie liep ooit de meeste stappen op één dag?
+            sql:
+            - SELECT wedstrijdcijfers.Loper, wedstrijdcijfers.Soort_loper, wedstrijdcijfers.Datum, MEASURE(wedstrijdcijfers.Stappen)
+              AS stappen, MEASURE(wedstrijdcijfers.Rondes) AS rondes FROM ${var.catalog}.${var.schema}.wedstrijdcijfers GROUP BY ALL
+              ORDER BY stappen DESC LIMIT 5
+          - id: 911562bf88c1587e9ba3a04658fd724a
+            question:
+            - Welke unit liep vorige week de meeste stappen per loper?
+            sql:
+            - SELECT wedstrijdcijfers.Unit, MEASURE(wedstrijdcijfers.Stappen_per_loper) AS stappen_per_loper, MEASURE(wedstrijdcijfers.Stappen)
+              AS stappen, MEASURE(wedstrijdcijfers.Lopers) AS lopers FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Week
+              = CAST(DATE_TRUNC('WEEK', date_sub(to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')), 7)) AS DATE)
+              AND wedstrijdcijfers.Telt_als_unit GROUP BY ALL ORDER BY stappen_per_loper DESC
+          - id: 9f34b381f230598d9aeefba21b2d3b07
+            question:
+            - Wie won de laatste ronde?
+            sql:
+            - SELECT wedstrijdcijfers.Ronde, wedstrijdcijfers.Starttijd, wedstrijdcijfers.Loper, wedstrijdcijfers.Soort_loper, wedstrijdcijfers.Unit,
+              MEASURE(wedstrijdcijfers.Stappen) AS stappen, MEASURE(wedstrijdcijfers.Eindstand_bereikt) AS eindstand_bereikt FROM
+              ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Soort_ronde = 'live' AND NOT wedstrijdcijfers.Ronde_loopt_nog
+              GROUP BY ALL ORDER BY wedstrijdcijfers.Starttijd DESC, stappen DESC, eindstand_bereikt, wedstrijdcijfers.Loper LIMIT
+              1
+          - id: c71650b4cee95f14b4d8a6a0980380e9
+            question:
+            - Welke echte loper ging het meest vooruit?
+            sql:
+            - SELECT * FROM ${var.catalog}.${var.schema}.vooruitgang(bots => 'nee')
+          - id: cef019306156545cbc4beeacc3eeabd5
+            question:
+            - Hoeveel stappen zijn er vorige week gezet?
+            sql:
+            - SELECT wedstrijdcijfers.Soort_loper, MEASURE(wedstrijdcijfers.Stappen) AS stappen, MEASURE(wedstrijdcijfers.Rondes)
+              AS rondes FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Week = CAST(DATE_TRUNC('WEEK', date_sub(to_date(from_utc_timestamp(current_timestamp(),
+              'Europe/Amsterdam')), 7)) AS DATE) GROUP BY ALL ORDER BY stappen DESC
+          - id: dcd43fdd3d63528d84ad912b58479785
+            question:
+            - Wat gebeurde er in de laatste ronde?
+            sql:
+            - SELECT * FROM ${var.catalog}.${var.schema}.ronde_verslag()
+          - id: e8f26d989b7f56319baea6cd02532650
+            question:
+            - Hoeveel rondes zijn er vandaag gelopen?
+            sql:
+            - SELECT MEASURE(wedstrijdcijfers.Rondes) AS rondes, MEASURE(wedstrijdcijfers.Lopers) AS lopers, MEASURE(wedstrijdcijfers.Stappen)
+              AS stappen FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Datum = to_date(from_utc_timestamp(current_timestamp(),
+              'Europe/Amsterdam'))
+          - id: ef8cf1ea30645e3e9e84bfe958760ddd
+            question:
+            - Welke unit liep vandaag het snelst?
+            sql:
+            - SELECT wedstrijdcijfers.Unit, MEASURE(wedstrijdcijfers.Tempo) AS tempo, MEASURE(wedstrijdcijfers.Lopers) AS lopers FROM
+              ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Datum = to_date(from_utc_timestamp(current_timestamp(),
+              'Europe/Amsterdam')) AND wedstrijdcijfers.Telt_als_unit GROUP BY ALL ORDER BY tempo DESC
+          - id: ffab178ea2bd58ed892f765e107c1ea7
+            question:
+            - Wat is het record per rondeduur?
+            sql:
+            - SELECT wedstrijdcijfers.Duur, MEASURE(wedstrijdcijfers.Beste_ronde) AS record, MEASURE(wedstrijdcijfers.Rondes) AS rondes
+              FROM ${var.catalog}.${var.schema}.wedstrijdcijfers GROUP BY ALL ORDER BY wedstrijdcijfers.Duur
+          sql_functions:
+          - id: 017e3bb23d4154e792512356a2930b26
+            identifier: ${var.catalog}.${var.schema}.ronde_verslag
+          - id: 65af4ea94e8b5827957a7caa7b0ea3ac
+            identifier: ${var.catalog}.${var.schema}.unit_vergelijking
+          - id: 7e831cbab9245a4eb8194a4cf0746e0a
+            identifier: ${var.catalog}.${var.schema}.vooruitgang
+          sql_snippets:
+            filters:
+            - id: 208048dde45e57ee84e244e1356dd714
+              display_name: Zonder voorbeeldhistorie
+              sql:
+              - wedstrijdcijfers.Soort_ronde = 'live'
+            - id: 28d480fcd471554cbaa73d808a50aa2b
+              display_name: Echte units
+              sql:
+              - wedstrijdcijfers.Telt_als_unit
+            - id: 349bde926da25e9995dd1bff6da18d73
+              display_name: Afgelopen rondes
+              sql:
+              - NOT wedstrijdcijfers.Ronde_loopt_nog
+            - id: 5e5d4e20056d551daae8021d74078aa8
+              display_name: Gisteren
+              sql:
+              - wedstrijdcijfers.Datum = date_sub(to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')), 1)
+            - id: 6247f9250d355db48d4d54c9f22074ad
+              display_name: Vorige week
+              sql:
+              - wedstrijdcijfers.Week = CAST(DATE_TRUNC('WEEK', date_sub(to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')),
+                7)) AS DATE)
+            - id: 6299f016bfb95c318746974091ebffd2
+              display_name: Alleen echte lopers
+              sql:
+              - wedstrijdcijfers.Soort_loper = 'Telefoon'
+            - id: 8d2e46ab7be55268892bf9cb7e76bc58
+              display_name: Vandaag
+              sql:
+              - wedstrijdcijfers.Datum = to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam'))
+            - id: 92dee67849905f06a9b51c569c1bde51
+              display_name: Deze week
+              sql:
+              - wedstrijdcijfers.Week = CAST(DATE_TRUNC('WEEK', to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')))
+                AS DATE)
+            - id: ef24a5d153ed59098027d196954e4409
+              display_name: Deze maand
+              sql:
+              - wedstrijdcijfers.Maand = CAST(DATE_TRUNC('MONTH', to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')))
+                AS DATE)
+          text_instructions:
+          - id: 3751f618edf757328735e35191554b30
+            content:
+            - 'Bij elke vraag: antwoord in het Nederlands, eerst één zin en dan de tabel. Noem de periode en schrijf datums als ''3
+              december'', zonder dag van de week. '
+            - 'Vraagt iemand wie won of naar een uitslag: tel alleen afgelopen rondes (Ronde loopt nog = onwaar). Zonder periode gaat
+              het over de laatste afgelopen ronde; loopt een ronde nog, noem het de tussenstand. Voorbeeld: ''Wie heeft er gewonnen?'' '
+            - 'Vraagt iemand of een uitslag officieel is: dat beslist de app, met het groene vinkje op het scorebord. '
+            - 'Vraagt iemand wat telt: een stap telt als de loper aangemeld was en hij uiterlijk 5 seconden na het eindsignaal binnen
+              was; de eindstand is de hoogste getelde stand. '
+            - 'Vraagt iemand naar een record of vergelijkt hij rondes: vergelijk alleen rondes van gelijke duur en zet de duur erbij.
+              Voorbeeld: ''Wat is het record?'' geeft het record per duur. '
+            - 'Vergelijkt iemand dagen: vergelijk op tempo (stappen per minuut), noem beide tempo''s en beide datums, en zeg sneller
+              of langzamer. Gisteren is de kalenderdag ervoor; is er toen niet gelopen, neem de vorige speeldag en noem de datum.
+              Voorbeeld: ''Liep Blauw sneller dan gisteren?'' '
+            - 'Vraagt iemand naar lopers: bots tellen mee, tenzij hij naar echte lopers vraagt (Soort loper = Telefoon). Toon altijd
+              de soort loper. De beste loper liep de meeste stappen; bij gelijkspel telt de hoogste beste ronde. '
+            - 'Vraagt iemand wie of welke unit de beste of snelste was of de meeste stappen had: toon de rangorde, de beste bovenaan
+              (bij lopers de top vijf), met de cijfers. Voorbeeld: ''Welke unit had vandaag het hoogste tempo?'' '
+            - 'Vraagt iemand naar vooruitgang per loper: gebruik de functie vooruitgang; per unit of naar verhouding: unit_vergelijking;
+              een samenvatting van een ronde: ronde_verslag. Roep ze voor de laatste speeldag of ronde zonder argument aan. Voorbeeld:
+              ''Wie ging het meest vooruit?'' '
+            - 'Is er in de gevraagde periode niet gelopen: zeg dat en noem de laatste dag met rondes. Is vandaag de eerste speeldag:
+              zeg dat er nog niets is om mee te vergelijken.'
+        benchmarks:
+          questions:
+          - id: 194d7653fbd62c2bcee99eb544f2bbc0
+            question:
+            - Hoe vaak is er vandaag een ronde gelopen?
+            answer: &id001
+            - format: SQL
+              content:
+              - SELECT MEASURE(wedstrijdcijfers.Rondes) AS rondes, MEASURE(wedstrijdcijfers.Lopers) AS lopers, MEASURE(wedstrijdcijfers.Stappen)
+                AS stappen FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Datum = to_date(from_utc_timestamp(current_timestamp(),
+                'Europe/Amsterdam'))
+          - id: 20f423437e873288a08732ca16d851f3
+            question:
+            - Wat zijn de records, per lengte van de ronde?
+            answer: &id003
+            - format: SQL
+              content:
+              - SELECT wedstrijdcijfers.Duur, MEASURE(wedstrijdcijfers.Beste_ronde) AS record, MEASURE(wedstrijdcijfers.Rondes) AS
+                rondes FROM ${var.catalog}.${var.schema}.wedstrijdcijfers GROUP BY ALL ORDER BY wedstrijdcijfers.Duur
+          - id: 28058aa7b40a5b50bd11cc10a8ab119c
+            question:
+            - Wie was de beste loper van gisteren?
+            answer:
+            - format: SQL
+              content:
+              - SELECT wedstrijdcijfers.Loper, wedstrijdcijfers.Soort_loper, MEASURE(wedstrijdcijfers.Stappen) AS stappen, MEASURE(wedstrijdcijfers.Rondes)
+                AS rondes, MEASURE(wedstrijdcijfers.Beste_ronde) AS beste_ronde FROM ${var.catalog}.${var.schema}.wedstrijdcijfers
+                WHERE wedstrijdcijfers.Datum = date_sub(to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')), 1) GROUP
+                BY ALL ORDER BY stappen DESC, beste_ronde DESC LIMIT 5
+          - id: 2c027b08b7f71061f985a7bd54cfc145
+            question:
+            - Wie liep gisteren de meeste stappen?
+            answer: &id004
+            - format: SQL
+              content:
+              - SELECT wedstrijdcijfers.Loper, wedstrijdcijfers.Soort_loper, MEASURE(wedstrijdcijfers.Stappen) AS stappen, MEASURE(wedstrijdcijfers.Rondes)
+                AS rondes, MEASURE(wedstrijdcijfers.Beste_ronde) AS beste_ronde FROM ${var.catalog}.${var.schema}.wedstrijdcijfers
+                WHERE wedstrijdcijfers.Datum = date_sub(to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')), 1) GROUP
+                BY ALL ORDER BY stappen DESC, beste_ronde DESC LIMIT 5
+          - id: 32af740819505c088954f4e77a02b23c
+            question:
+            - Hoe laat was de laatste ronde?
+            answer:
+            - format: SQL
+              content:
+              - SELECT wedstrijdcijfers.Ronde, wedstrijdcijfers.Starttijd, wedstrijdcijfers.Duur, MEASURE(wedstrijdcijfers.Lopers)
+                AS lopers FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Soort_ronde = 'live' GROUP BY
+                ALL ORDER BY wedstrijdcijfers.Starttijd DESC LIMIT 1
+          - id: 4032ce2532085beb9f716129a11312e3
+            question:
+            - Wie heeft de meeste stappen op één dag gezet?
+            answer:
+            - format: SQL
+              content:
+              - SELECT wedstrijdcijfers.Loper, wedstrijdcijfers.Soort_loper, wedstrijdcijfers.Datum, MEASURE(wedstrijdcijfers.Stappen)
+                AS stappen, MEASURE(wedstrijdcijfers.Rondes) AS rondes FROM ${var.catalog}.${var.schema}.wedstrijdcijfers GROUP BY
+                ALL ORDER BY stappen DESC LIMIT 5
+          - id: 4efd3143c80b9f2b2538f6c112b84c5f
+            question:
+            - Hoeveel rondes waren er vandaag?
+            answer: *id001
+          - id: 4f63f8b984f05ac5be4e33f33899bf81
+            question:
+            - Welke unit deed het naar verhouding beter dan gisteren?
+            answer:
+            - format: SQL
+              content:
+              - SELECT * FROM ${var.catalog}.${var.schema}.unit_vergelijking()
+          - id: 604fdf91fddf58eea4802b84e792add7
+            question:
+            - Wie won de laatste ronde?
+            answer: &id005
+            - format: SQL
+              content:
+              - SELECT wedstrijdcijfers.Ronde, wedstrijdcijfers.Starttijd, wedstrijdcijfers.Loper, wedstrijdcijfers.Soort_loper, wedstrijdcijfers.Unit,
+                MEASURE(wedstrijdcijfers.Stappen) AS stappen, MEASURE(wedstrijdcijfers.Eindstand_bereikt) AS eindstand_bereikt FROM
+                ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Soort_ronde = 'live' AND NOT wedstrijdcijfers.Ronde_loopt_nog
+                GROUP BY ALL ORDER BY wedstrijdcijfers.Starttijd DESC, stappen DESC, eindstand_bereikt, wedstrijdcijfers.Loper LIMIT
+                1
+          - id: 71114c2c26679a6a897e1d65c8865ec2
+            question:
+            - Welke unit had vandaag het hoogste tempo?
+            answer: &id002
+            - format: SQL
+              content:
+              - SELECT wedstrijdcijfers.Unit, MEASURE(wedstrijdcijfers.Tempo) AS tempo, MEASURE(wedstrijdcijfers.Lopers) AS lopers
+                FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Datum = to_date(from_utc_timestamp(current_timestamp(),
+                'Europe/Amsterdam')) AND wedstrijdcijfers.Telt_als_unit GROUP BY ALL ORDER BY tempo DESC
+          - id: 7eb7d9b570185140a419df2d40306f99
+            question:
+            - Hoeveel rondes zijn er vandaag gelopen?
+            answer: *id001
+          - id: 816aba7baf795960bf4880528e8d0fce
+            question:
+            - Welke unit liep vandaag het snelst?
+            answer: *id002
+          - id: 81bfac1b93275f6b9cec8e8f5ca07f1a
+            question:
+            - Wat is het record per rondeduur?
+            answer: *id003
+          - id: 82e96169bacf5ee6be8f42c3260a2098
+            question:
+            - Welke unit heeft de laatste ronde gewonnen?
+            answer:
+            - format: SQL
+              content:
+              - SELECT wedstrijdcijfers.Ronde, wedstrijdcijfers.Starttijd, wedstrijdcijfers.Unit, MEASURE(wedstrijdcijfers.Stappen)
+                AS stappen, MEASURE(wedstrijdcijfers.Lopers) AS lopers FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Telt_als_unit
+                AND wedstrijdcijfers.Soort_ronde = 'live' AND NOT wedstrijdcijfers.Ronde_loopt_nog GROUP BY ALL ORDER BY wedstrijdcijfers.Starttijd
+                DESC, stappen DESC, wedstrijdcijfers.Unit LIMIT 1
+          - id: 96315eaccb1a5c29802413c14a10b806
+            question:
+            - Wie was gisteren de beste echte loper, zonder bots?
+            answer:
+            - format: SQL
+              content:
+              - SELECT wedstrijdcijfers.Loper, wedstrijdcijfers.Soort_loper, MEASURE(wedstrijdcijfers.Stappen) AS stappen, MEASURE(wedstrijdcijfers.Rondes)
+                AS rondes, MEASURE(wedstrijdcijfers.Beste_ronde) AS beste_ronde FROM ${var.catalog}.${var.schema}.wedstrijdcijfers
+                WHERE wedstrijdcijfers.Datum = date_sub(to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')), 1) AND
+                wedstrijdcijfers.Soort_loper = 'Telefoon' GROUP BY ALL ORDER BY stappen DESC, beste_ronde DESC LIMIT 5
+          - id: a5017214af1b5294a2399983f100b2f5
+            question:
+            - Wie was gisteren de beste loper?
+            answer: *id004
+          - id: a7c5217b94c87e01b216c048e8de68b5
+            question:
+            - Wat is de beste ronde per duur?
+            answer: *id003
+          - id: a8ecaac05b3572ec8366e1a29069a7fd
+            question:
+            - Wie was de winnaar van de laatste ronde?
+            answer: *id005
+          - id: cfc48fd94b0c063b93283caaf949d973
+            question:
+            - Welk team was vandaag het snelst?
+            answer: *id002
+          - id: d8997245cf465b769a680f53bfcbcd52
+            question:
+            - Welke unit liep vorige week de meeste stappen per loper?
+            answer:
+            - format: SQL
+              content:
+              - SELECT wedstrijdcijfers.Unit, MEASURE(wedstrijdcijfers.Stappen_per_loper) AS stappen_per_loper, MEASURE(wedstrijdcijfers.Stappen)
+                AS stappen, MEASURE(wedstrijdcijfers.Lopers) AS lopers FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Week
+                = CAST(DATE_TRUNC('WEEK', date_sub(to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')), 7)) AS DATE)
+                AND wedstrijdcijfers.Telt_als_unit GROUP BY ALL ORDER BY stappen_per_loper DESC
+          - id: e3afd20f777d5b17ba23747a3ecf7126
+            question:
+            - 'Vat ronde 5 samen: wie won en wat viel op?'
+            answer:
+            - format: SQL
+              content:
+              - SELECT * FROM ${var.catalog}.${var.schema}.ronde_verslag('5')
+          - id: e5e530f90a045530aec7ae3ae2b5e867
+            question:
+            - Hoeveel stappen zijn er vorige week gezet?
+            answer:
+            - format: SQL
+              content:
+              - SELECT wedstrijdcijfers.Soort_loper, MEASURE(wedstrijdcijfers.Stappen) AS stappen, MEASURE(wedstrijdcijfers.Rondes)
+                AS rondes FROM ${var.catalog}.${var.schema}.wedstrijdcijfers WHERE wedstrijdcijfers.Week = CAST(DATE_TRUNC('WEEK',
+                date_sub(to_date(from_utc_timestamp(current_timestamp(), 'Europe/Amsterdam')), 7)) AS DATE) GROUP BY ALL ORDER BY
+                stappen DESC
+          - id: e642ec0e5bfbe502ecc542b8b9a6e9da
+            question:
+            - Wie heeft de laatste ronde gewonnen?
+            answer: *id005
+          - id: eb128b630e0f5a27a22606e54f513cfe
+            question:
+            - Wie maakte de meeste vooruitgang?
+            answer:
+            - format: SQL
+              content:
+              - SELECT * FROM ${var.catalog}.${var.schema}.vooruitgang()

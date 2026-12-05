@@ -1,0 +1,6 @@
+# FastAPI and uvicorn come with the Databricks Apps runtime.
+databricks-sdk>=0.172,<1  # w.postgres (Lakebase) and the jobs calls, as tested
+databricks-zerobus-ingest-sdk>=1.12,<2
+psycopg[binary]>=3.2,<4
+psycopg-pool>=3.2,<4
+segno>=1.6,<2

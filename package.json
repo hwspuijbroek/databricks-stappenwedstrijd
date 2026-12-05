@@ -1,0 +1,9 @@
+{
+  "name": "stappenwedstrijd-web",
+  "private": true,
+  "type": "module",
+  "description": "Only for the browser-code tests; the app itself needs no Node.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}

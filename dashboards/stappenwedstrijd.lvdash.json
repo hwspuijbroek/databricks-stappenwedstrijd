@@ -1,0 +1,1817 @@
+{
+  "datasets": [
+    {
+      "name": "ds_metrics",
+      "displayName": "Wedstrijdcijfers (metric view)",
+      "asset_name": "wedstrijdcijfers"
+    },
+    {
+      "name": "ds_results",
+      "displayName": "Uitslagen per ronde",
+      "queryLines": [
+        "SELECT ronde,\n",
+        "       ROW_NUMBER() OVER (PARTITION BY ronde, startmoment ORDER BY stappen DESC, laatste_meting, bijnaam) AS plek,\n",
+        "       bijnaam,\n",
+        "       unit,\n",
+        "       stappen,\n",
+        "       soort_loper,\n",
+        "       soort_ronde,\n",
+        "       datum,\n",
+        "       starttijd\n",
+        "FROM uitslagen\n",
+        "ORDER BY starttijd DESC, plek"
+      ]
+    },
+    {
+      "name": "ds_events",
+      "displayName": "Stap-updates via Zerobus",
+      "queryLines": [
+        "SELECT event_id,\n",
+        "       player_id,\n",
+        "       CASE WHEN source = 'live_web' THEN 'Telefoon' ELSE 'Bot' END AS loper_type,\n",
+        "       to_date(from_utc_timestamp(received_at, 'Europe/Amsterdam')) AS datum,\n",
+        "       DATE_TRUNC('MINUTE', from_utc_timestamp(received_at, 'Europe/Amsterdam')) AS minuut,\n",
+        "       unix_millis(received_at) - unix_millis(event_time) AS vertraging_ms\n",
+        "FROM bronze_step_events"
+      ],
+      "columns": [
+        {
+          "displayName": "Updates",
+          "description": "Stap-updates die via Zerobus in Delta zijn geland",
+          "expression": "COUNT(`event_id`)"
+        },
+        {
+          "displayName": "Telefoons",
+          "description": "Echte telefoons (geen bots)",
+          "expression": "COUNT(DISTINCT CASE WHEN `loper_type` = 'Telefoon' THEN `player_id` END)"
+        }
+      ]
+    },
+    {
+      "name": "ds_zerobus",
+      "displayName": "Zerobus-commits (systeemtabel)",
+      "queryLines": [
+        "SELECT DATE_TRUNC('MINUTE', from_utc_timestamp(commit_time, 'Europe/Amsterdam')) AS minuut,\n",
+        "       to_date(from_utc_timestamp(commit_time, 'Europe/Amsterdam')) AS datum,\n",
+        "       committed_records\n",
+        "FROM system.lakeflow.zerobus_ingest\n",
+        "WHERE table_name = concat(current_catalog(), '.', current_schema(), '.bronze_step_events')"
+      ]
+    },
+    {
+      "name": "ds_race",
+      "displayName": "De race van de laatste ronde",
+      "queryLines": [
+        "WITH laatste AS (SELECT max_by(round_id, round_started_at) AS round_id, max(round_started_at) AS t0 FROM silver_step_events),\n",
+        "ev AS (\n",
+        "  SELECT e.player_id, e.user_name, e.steps, e.received_at, e.round_started_at AS t0\n",
+        "  FROM silver_step_events e JOIN laatste l ON e.round_id = l.round_id AND e.round_started_at = l.t0\n",
+        "),\n",
+        "top8 AS (\n",
+        "  SELECT player_id FROM ev GROUP BY player_id ORDER BY MAX(steps) DESC LIMIT 8\n",
+        ")\n",
+        "SELECT ev.user_name,\n",
+        "       CAST(FLOOR(GREATEST(0, unix_millis(ev.received_at) - unix_millis(ev.t0)) / 5000) * 5 AS INT) AS seconde,\n",
+        "       MAX(ev.steps) AS stappen\n",
+        "FROM ev JOIN top8 ON ev.player_id = top8.player_id\n",
+        "GROUP BY ev.user_name, seconde\n",
+        "ORDER BY seconde"
+      ]
+    },
+    {
+      "name": "ds_bewaking",
+      "displayName": "Bewaking: de laatste speeldag",
+      "queryLines": [
+        "-- Bewaking (voor de presentator): de laatste speeldag met metingen, uit de view metingen (elke meting één keer).\n",
+        "WITH dag AS (SELECT max(datum) AS d FROM metingen)\n",
+        "SELECT dag.d AS speeldag,\n",
+        "       count(*) AS ontvangen,\n",
+        "       count_if(m.uitkomst = 'niet meegeteld') AS niet_meegeteld,\n",
+        "       count_if(m.uitkomst = 'niet meegeteld') / count(*) AS niet_meegeteld_aandeel,\n",
+        "       CAST(round(coalesce(percentile(m.verwerkt_s, 0.95), 0)) AS INT) AS verwerkt_binnen_s\n",
+        "FROM metingen m JOIN dag ON m.datum = dag.d\n",
+        "GROUP BY dag.d"
+      ]
+    },
+    {
+      "name": "ds_regels",
+      "displayName": "Bewaking: de vijf regels",
+      "queryLines": [
+        "-- De vijf regels: hoe vaak een meting er niet aan voldeed. De regels zelf komen uit het logboek van de pipeline (de\n",
+        "-- expectations, uit de flow silver_rejected: twee flows lezen de controle, één is genoeg); de reden in gewone taal en\n",
+        "-- de tellingen per meting uit de view metingen. Zo staan de regels alleen in de pipeline.\n",
+        "WITH logboek AS (\n",
+        "  SELECT e.name AS regel, sum(e.failed_records) AS niet_gehaald\n",
+        "  FROM (SELECT explode(from_json(details:flow_progress.data_quality.expectations,\n",
+        "          'array<struct<name:string,dataset:string,passed_records:bigint,failed_records:bigint>>')) AS e\n",
+        "        FROM pipeline_logboek WHERE event_type = 'flow_progress' AND endswith(origin.flow_name, '.silver_rejected'))\n",
+        "  GROUP BY 1\n",
+        "),\n",
+        "dag AS (SELECT max(datum) AS d FROM metingen),\n",
+        "niet AS (\n",
+        "  SELECT regel, any_value(reden) AS reden, count(*) AS totaal, count_if(datum = (SELECT d FROM dag)) AS laatste_speeldag\n",
+        "  FROM metingen WHERE uitkomst = 'niet meegeteld' GROUP BY regel\n",
+        ")\n",
+        "SELECT CAST(row_number() OVER (ORDER BY l.regel) AS INT) AS volgorde,\n",
+        "       coalesce(n.reden, replace(l.regel, '_', ' ')) AS reden,\n",
+        "       coalesce(n.laatste_speeldag, 0) AS laatste_speeldag,\n",
+        "       coalesce(n.totaal, 0) AS totaal,\n",
+        "       l.niet_gehaald AS volgens_logboek\n",
+        "FROM logboek l LEFT JOIN niet n ON n.regel = l.regel\n",
+        "ORDER BY volgorde"
+      ]
+    },
+    {
+      "name": "ds_zerobus_techniek",
+      "displayName": "Bewaking: Zerobus (systeemtabellen)",
+      "queryLines": [
+        "-- Zerobus Ingest, uit de systeemtabellen (Beta): bevestigde zendingen, verbindingen en fouten, de laatste speeldag.\n",
+        "WITH dag AS (SELECT max(to_date(from_utc_timestamp(received_at, 'Europe/Amsterdam'))) AS d FROM bronze_step_events),\n",
+        "tabel AS (SELECT concat(current_catalog(), '.', current_schema(), '.bronze_step_events') AS naam),\n",
+        "ingest AS (SELECT count(*) AS zendingen, coalesce(sum(committed_records), 0) AS records, coalesce(sum(size(errors)), 0) AS fouten\n",
+        "           FROM system.lakeflow.zerobus_ingest, dag, tabel WHERE table_name = tabel.naam\n",
+        "           AND to_date(from_utc_timestamp(commit_time, 'Europe/Amsterdam')) = dag.d),\n",
+        "stream AS (SELECT count(DISTINCT stream_id) AS verbindingen, coalesce(sum(size(errors)), 0) AS fouten\n",
+        "           FROM system.lakeflow.zerobus_stream, dag, tabel WHERE table_name = tabel.naam\n",
+        "           AND to_date(from_utc_timestamp(event_time, 'Europe/Amsterdam')) = dag.d)\n",
+        "SELECT ingest.zendingen, ingest.records, stream.verbindingen, ingest.fouten + stream.fouten AS fouten FROM ingest, stream"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "wedstrijd",
+      "displayName": "Wedstrijd",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Stappenwedstrijd: van telefoon tot inzicht\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "subtitle",
+            "multilineTextboxSpec": {
+              "lines": [
+                "Elke stap-update gaat via **Zerobus Ingest** rechtstreeks naar Delta in Unity Catalog; een **pipeline** controleert ",
+                "elke update en houdt de stand bij (goud, `gold_standings`). De cijfers hieronder komen uit één **metric view** ",
+                "(`wedstrijdcijfers`), dezelfde definitie die **Genie** gebruikt. Vraag Genie bijvoorbeeld: *wie heeft gisteren ",
+                "het meeste gelopen?*"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-rondes",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "fields": [
+                    {
+                      "name": "measure(Rondes)",
+                      "expression": "MEASURE(`Rondes`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Rondes)",
+                  "displayName": "Rondes"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Rondes"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-lopers",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "fields": [
+                    {
+                      "name": "measure(Lopers)",
+                      "expression": "MEASURE(`Lopers`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Lopers)",
+                  "displayName": "Lopers"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Lopers"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-stappen",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "fields": [
+                    {
+                      "name": "measure(Stappen)",
+                      "expression": "MEASURE(`Stappen`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Stappen)",
+                  "displayName": "Stappen samen"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Stappen samen"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-tempo",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "fields": [
+                    {
+                      "name": "measure(Tempo)",
+                      "expression": "MEASURE(`Tempo`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Tempo)",
+                  "displayName": "Tempo",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  },
+                  "formatTemplate": "{{ @formatted }} /min"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Tempo",
+                "showDescription": true,
+                "description": "Stappen per minuut, over alle rondes"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "race",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_race",
+                  "fields": [
+                    {
+                      "name": "seconde",
+                      "expression": "`seconde`"
+                    },
+                    {
+                      "name": "stappen",
+                      "expression": "`stappen`"
+                    },
+                    {
+                      "name": "user_name",
+                      "expression": "`user_name`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "seconde",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Seconden sinds de start"
+                },
+                "y": {
+                  "fieldName": "stappen",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Stappen"
+                },
+                "color": {
+                  "fieldName": "user_name",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Loper"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "De race van de laatste ronde",
+                "showDescription": true,
+                "description": "Top 8, stand per 5 seconden"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 8,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "units",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "fields": [
+                    {
+                      "name": "Unit",
+                      "expression": "`Unit`"
+                    },
+                    {
+                      "name": "measure(Stappen)",
+                      "expression": "MEASURE(`Stappen`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "measure(Stappen)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Stappen"
+                },
+                "y": {
+                  "fieldName": "Unit",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "Unit"
+                },
+                "color": {
+                  "fieldName": "Unit",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Unit"
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Stappen per unit"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 5,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "per-dag",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "fields": [
+                    {
+                      "name": "Datum",
+                      "expression": "`Datum`"
+                    },
+                    {
+                      "name": "measure(Stappen)",
+                      "expression": "MEASURE(`Stappen`)"
+                    },
+                    {
+                      "name": "Unit",
+                      "expression": "`Unit`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "Datum",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Dag"
+                },
+                "y": {
+                  "fieldName": "measure(Stappen)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Stappen"
+                },
+                "color": {
+                  "fieldName": "Unit",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Unit"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Stappen per dag",
+                "showDescription": true,
+                "description": "Per unit, in Nederlandse tijd"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 11,
+            "width": 12,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "uitslagen",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_results",
+                  "fields": [
+                    {
+                      "name": "starttijd",
+                      "expression": "`starttijd`"
+                    },
+                    {
+                      "name": "ronde",
+                      "expression": "`ronde`"
+                    },
+                    {
+                      "name": "plek",
+                      "expression": "`plek`"
+                    },
+                    {
+                      "name": "bijnaam",
+                      "expression": "`bijnaam`"
+                    },
+                    {
+                      "name": "unit",
+                      "expression": "`unit`"
+                    },
+                    {
+                      "name": "stappen",
+                      "expression": "`stappen`"
+                    },
+                    {
+                      "name": "soort_loper",
+                      "expression": "`soort_loper`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "starttijd",
+                    "displayName": "Start"
+                  },
+                  {
+                    "fieldName": "ronde",
+                    "displayName": "Ronde"
+                  },
+                  {
+                    "fieldName": "plek",
+                    "displayName": "Plek"
+                  },
+                  {
+                    "fieldName": "bijnaam",
+                    "displayName": "Loper"
+                  },
+                  {
+                    "fieldName": "unit",
+                    "displayName": "Unit"
+                  },
+                  {
+                    "fieldName": "stappen",
+                    "displayName": "Stappen"
+                  },
+                  {
+                    "fieldName": "soort_loper",
+                    "displayName": "Telefoon of bot"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Uitslagen per ronde"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 16,
+            "width": 12,
+            "height": 7
+          }
+        }
+      ]
+    },
+    {
+      "name": "platform",
+      "displayName": "Onder de motorkap",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "platform-title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Onder de motorkap\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "platform-chain",
+            "multilineTextboxSpec": {
+              "lines": [
+                "**Telefoon** (browser, bewegingssensor) → **Databricks App** (FastAPI, eigen service principal) → ",
+                "**Zerobus Ingest** → **Delta** `bronze_step_events` in Unity Catalog → **pipeline** (controle, de stand in goud, ",
+                "historie in silver) → **metric view** `wedstrijdcijfers` → dit **AI/BI-dashboard** en **Genie**.\n\n",
+                "Het scorebord leest de stand uit goud via de warehouse; **Lakebase** (Postgres) houdt de rondes en ",
+                "aanmeldingen bij. De commits hieronder komen uit de systeemtabel van Zerobus zelf. Geen Kafka, geen ",
+                "cluster: alles serverless en als code uitgerold."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-updates",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_events",
+                  "fields": [
+                    {
+                      "name": "measure(Updates)",
+                      "expression": "MEASURE(`Updates`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Updates)",
+                  "displayName": "Updates in Delta"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Updates in Delta"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-zerobus",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_zerobus",
+                  "fields": [
+                    {
+                      "name": "sum(committed_records)",
+                      "expression": "SUM(`committed_records`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(committed_records)",
+                  "displayName": "Gecommit door Zerobus"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Gecommit door Zerobus",
+                "showDescription": true,
+                "description": "Uit system.lakeflow.zerobus_ingest; telt elke bevestiging (soms dubbel) en loopt een paar minuten achter"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 3,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-telefoons",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_events",
+                  "fields": [
+                    {
+                      "name": "measure(Telefoons)",
+                      "expression": "MEASURE(`Telefoons`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Telefoons)",
+                  "displayName": "Echte telefoons"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Echte telefoons"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 3,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-vertraging",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_events",
+                  "fields": [
+                    {
+                      "name": "avg(vertraging_ms)",
+                      "expression": "AVG(`vertraging_ms`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg(vertraging_ms)",
+                  "displayName": "Telefoon → app",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  },
+                  "formatTemplate": "{{ @formatted }} ms"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Telefoon → app",
+                "showDescription": true,
+                "description": "Gemiddelde vertraging (klok gelijkgezet met de server)"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 3,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "updates-per-minuut",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_events",
+                  "fields": [
+                    {
+                      "name": "minuut",
+                      "expression": "`minuut`"
+                    },
+                    {
+                      "name": "count(event_id)",
+                      "expression": "COUNT(`event_id`)"
+                    },
+                    {
+                      "name": "loper_type",
+                      "expression": "`loper_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "minuut",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Minuut"
+                },
+                "y": {
+                  "fieldName": "count(event_id)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Updates"
+                },
+                "color": {
+                  "fieldName": "loper_type",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Telefoon",
+                        "color": "#46C2EE"
+                      },
+                      {
+                        "value": "Bot",
+                        "color": "#C8B6FF"
+                      }
+                    ]
+                  },
+                  "displayName": "Bron"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Updates per minuut",
+                "showDescription": true,
+                "description": "Telefoons en bots, zoals de app ze ontving"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "zerobus-per-minuut",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_zerobus",
+                  "fields": [
+                    {
+                      "name": "minuut",
+                      "expression": "`minuut`"
+                    },
+                    {
+                      "name": "sum(committed_records)",
+                      "expression": "SUM(`committed_records`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "minuut",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Minuut"
+                },
+                "y": {
+                  "fieldName": "sum(committed_records)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Records"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Zerobus-commits per minuut",
+                "showDescription": true,
+                "description": "Uit de systeemtabel van Zerobus"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 6,
+            "width": 6,
+            "height": 6
+          }
+        }
+      ]
+    },
+    {
+      "name": "bewaking",
+      "displayName": "Loopt alles goed?",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "bewaking-titel",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Loopt alles goed?\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "bewaking-uitleg",
+            "multilineTextboxSpec": {
+              "lines": [
+                "Voor de presentator, niet voor het publiek. De laatste speeldag: komen de metingen binnen, tellen ze mee, ",
+                "en loopt de verwerking niet achter? Bij te veel achterstand of te veel niet-meegetelde metingen komt er ",
+                "tijdens een sessie ook een mail (elk kwartier)."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "bewaking-ontvangen",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_bewaking",
+                  "fields": [
+                    {
+                      "name": "ontvangen",
+                      "expression": "`ontvangen`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "ontvangen",
+                  "displayName": "Metingen ontvangen",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Metingen ontvangen",
+                "showDescription": true,
+                "description": "Live metingen van telefoons en bots"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bewaking-niet",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_bewaking",
+                  "fields": [
+                    {
+                      "name": "niet_meegeteld",
+                      "expression": "`niet_meegeteld`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "niet_meegeteld",
+                  "displayName": "Niet meegeteld",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Niet meegeteld",
+                "showDescription": true,
+                "description": "Nul is normaal"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 3,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bewaking-niet-pct",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_bewaking",
+                  "fields": [
+                    {
+                      "name": "niet_meegeteld_aandeel",
+                      "expression": "`niet_meegeteld_aandeel`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "niet_meegeteld_aandeel",
+                  "displayName": "Niet meegeteld (%)",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Niet meegeteld (%)",
+                "showDescription": true,
+                "description": "Mail boven 5 %"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 3,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bewaking-verwerkt",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_bewaking",
+                  "fields": [
+                    {
+                      "name": "verwerkt_binnen_s",
+                      "expression": "`verwerkt_binnen_s`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "verwerkt_binnen_s",
+                  "displayName": "Verwerkt: 19 van de 20 binnen",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  },
+                  "formatTemplate": "{{ @formatted }} s"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Verwerkt: 19 van de 20 binnen",
+                "showDescription": true,
+                "description": "Grens 30 s (mail daarboven)"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 3,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bewaking-regels",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_regels",
+                  "fields": [
+                    {
+                      "name": "volgorde",
+                      "expression": "`volgorde`"
+                    },
+                    {
+                      "name": "reden",
+                      "expression": "`reden`"
+                    },
+                    {
+                      "name": "laatste_speeldag",
+                      "expression": "`laatste_speeldag`"
+                    },
+                    {
+                      "name": "totaal",
+                      "expression": "`totaal`"
+                    },
+                    {
+                      "name": "volgens_logboek",
+                      "expression": "`volgens_logboek`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "reden",
+                    "displayName": "Reden"
+                  },
+                  {
+                    "fieldName": "laatste_speeldag",
+                    "displayName": "Laatste speeldag"
+                  },
+                  {
+                    "fieldName": "totaal",
+                    "displayName": "Totaal"
+                  },
+                  {
+                    "fieldName": "volgens_logboek",
+                    "displayName": "Keer niet gehaald (logboek van de pipeline)"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Niet meegeteld, per regel",
+                "showDescription": true,
+                "description": "Nul is normaal. 'Vóór de aanmelding' in de eerste seconden kan; de andere wijzen op één telefoon. Het logboek van de pipeline telt elke keer dat een regel niet gehaald werd, ook bij een proef (4 december: één proefmeting per regel, daarna weggehaald)."
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 12,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "bewaking-zerobus-titel",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### Techniek: Zerobus\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 11,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "bewaking-zendingen",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_zerobus_techniek",
+                  "fields": [
+                    {
+                      "name": "zendingen",
+                      "expression": "`zendingen`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "zendingen",
+                  "displayName": "Bevestigde zendingen",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Bevestigde zendingen",
+                "showDescription": true,
+                "description": "Commits van Zerobus naar Delta"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 12,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bewaking-records",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_zerobus_techniek",
+                  "fields": [
+                    {
+                      "name": "records",
+                      "expression": "`records`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "records",
+                  "displayName": "Metingen bevestigd door Zerobus",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Metingen bevestigd door Zerobus",
+                "showDescription": true,
+                "description": "Uit system.lakeflow.zerobus_ingest"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 12,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bewaking-verbindingen",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_zerobus_techniek",
+                  "fields": [
+                    {
+                      "name": "verbindingen",
+                      "expression": "`verbindingen`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "verbindingen",
+                  "displayName": "Verbindingen",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Verbindingen",
+                "showDescription": true,
+                "description": "Streams van de app naar Zerobus"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 12,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bewaking-fouten",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_zerobus_techniek",
+                  "fields": [
+                    {
+                      "name": "fouten",
+                      "expression": "`fouten`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "fouten",
+                  "displayName": "Fouten",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Fouten",
+                "showDescription": true,
+                "description": "Nul is normaal"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 12,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bewaking-zerobus-uitleg",
+            "multilineTextboxSpec": {
+              "lines": [
+                "*Metingen bevestigd door Zerobus* en *Metingen ontvangen* tellen niet hetzelfde: Zerobus telt elke bevestiging, ",
+                "soms dubbel, en de systeemtabel loopt een paar minuten achter."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 15,
+            "width": 12,
+            "height": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "filters",
+      "displayName": "Filters",
+      "pageType": "PAGE_TYPE_GLOBAL_FILTERS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "filter-datum",
+            "queries": [
+              {
+                "name": "ds_metrics_datum",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "fields": [
+                    {
+                      "name": "Datum",
+                      "expression": "`Datum`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_results_round_date",
+                "query": {
+                  "datasetName": "ds_results",
+                  "fields": [
+                    {
+                      "name": "datum",
+                      "expression": "`datum`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_events_datum",
+                "query": {
+                  "datasetName": "ds_events",
+                  "fields": [
+                    {
+                      "name": "datum",
+                      "expression": "`datum`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_zerobus_datum",
+                "query": {
+                  "datasetName": "ds_zerobus",
+                  "fields": [
+                    {
+                      "name": "datum",
+                      "expression": "`datum`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-date-range-picker",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "Datum",
+                    "displayName": "Periode",
+                    "queryName": "ds_metrics_datum"
+                  },
+                  {
+                    "fieldName": "datum",
+                    "displayName": "Periode",
+                    "queryName": "ds_results_round_date"
+                  },
+                  {
+                    "fieldName": "datum",
+                    "displayName": "Periode",
+                    "queryName": "ds_events_datum"
+                  },
+                  {
+                    "fieldName": "datum",
+                    "displayName": "Periode",
+                    "queryName": "ds_zerobus_datum"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Periode"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter-type",
+            "queries": [
+              {
+                "name": "ds_metrics_type",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "fields": [
+                    {
+                      "name": "Soort_loper",
+                      "expression": "`Soort_loper`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_results_loper_type",
+                "query": {
+                  "datasetName": "ds_results",
+                  "fields": [
+                    {
+                      "name": "soort_loper",
+                      "expression": "`soort_loper`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_events_loper_type",
+                "query": {
+                  "datasetName": "ds_events",
+                  "fields": [
+                    {
+                      "name": "loper_type",
+                      "expression": "`loper_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "Soort_loper",
+                    "displayName": "Telefoon of bot",
+                    "queryName": "ds_metrics_type"
+                  },
+                  {
+                    "fieldName": "soort_loper",
+                    "displayName": "Telefoon of bot",
+                    "queryName": "ds_results_loper_type"
+                  },
+                  {
+                    "fieldName": "loper_type",
+                    "displayName": "Telefoon of bot",
+                    "queryName": "ds_events_loper_type"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Telefoon of bot"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter-soort-ronde",
+            "queries": [
+              {
+                "name": "ds_metrics_soort_ronde",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "fields": [
+                    {
+                      "name": "Soort_ronde",
+                      "expression": "`Soort_ronde`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_results_soort_ronde",
+                "query": {
+                  "datasetName": "ds_results",
+                  "fields": [
+                    {
+                      "name": "soort_ronde",
+                      "expression": "`soort_ronde`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "Soort_ronde",
+                    "displayName": "Live of voorbeeld",
+                    "queryName": "ds_metrics_soort_ronde"
+                  },
+                  {
+                    "fieldName": "soort_ronde",
+                    "displayName": "Live of voorbeeld",
+                    "queryName": "ds_results_soort_ronde"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Live of voorbeeldhistorie"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 6,
+            "height": 2
+          }
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#F4F8FA",
+        "dark": "#08171C"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#0F2A33"
+      },
+      "widgetBorderColor": {
+        "light": "#FFFFFF",
+        "dark": "#0F2A33"
+      },
+      "fontColor": {
+        "light": "#0B1D24",
+        "dark": "#F1F7F9"
+      },
+      "selectionColor": {
+        "light": "#1D8FC2",
+        "dark": "#8BE3FF"
+      },
+      "visualizationColors": [
+        "#46C2EE",
+        "#FFC857",
+        "#5EE08A",
+        "#FF8A5C",
+        "#C8B6FF",
+        "#FFD6A5",
+        "#2F7FA8",
+        "#E2A272"
+      ],
+      "widgetHeaderAlignment": "LEFT"
+    }
+  }
+}
